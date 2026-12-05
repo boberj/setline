@@ -9,6 +9,7 @@ import { useListSelection } from "../useListSelection";
 import { saveManualField } from "../trackEdit";
 import { artistLine, EditableCell, EnergyPicker, KeyBadge, SourceTag, sourcesTooltip } from "./bits";
 import { PlayButton } from "./PlayerBar";
+import { TagCell } from "./Tags";
 
 /**
  * The left half of the set builder: pick where tracks come from (one playlist,
@@ -44,6 +45,8 @@ export function Library({
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [lookup, setLookup] = useState<LookupProgress | null>(null);
+  /** What the last lookup fetched: BPM/key/energy, or Discogs tags. */
+  const [lookupWhat, setLookupWhat] = useState<"attrs" | "tags">("attrs");
 
   // Filters
   const [text, setText] = useState("");
@@ -54,6 +57,7 @@ export function Library({
   const [includeBoosts, setIncludeBoosts] = useState(false);
   const [energyMin, setEnergyMin] = useState("");
   const [energyMax, setEnergyMax] = useState("");
+  const [tagFilter, setTagFilter] = useState(""); // "" = any tag, otherwise one tag name
   const [onlyMissing, setOnlyMissing] = useState(false);
   const [hideInSet, setHideInSet] = useState(false);
   const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: "order", dir: 1 });
@@ -93,10 +97,12 @@ export function Library({
       bump();
     });
 
-  const startLookup = async (retryMisses: boolean) => {
+  const startLookup = async (retryMisses: boolean, what: "attrs" | "tags" = "attrs") => {
     setMessage(null);
+    setLookupWhat(what);
     try {
-      const body = source === "search" ? { trackIds: tracks.map((t) => t.id), retryMisses } : source === "all" ? { retryMisses } : { playlistId: source, retryMisses };
+      const scope = source === "search" ? { trackIds: tracks.map((t) => t.id) } : source === "all" ? {} : { playlistId: source };
+      const body = { ...scope, retryMisses, what };
       setLookup(await api<LookupProgress>("/api/lookup", { body }));
       // Poll progress until the background job finishes, then reload the data.
       const timer = setInterval(async () => {
@@ -126,7 +132,9 @@ export function Library({
     const eMin = energyMin ? Number(energyMin) : null;
     const eMax = energyMax ? Number(energyMax) : null;
     const list = tracks.filter((t) => {
-      if (q && !`${t.name} ${t.artists.join(" ")} ${t.album}`.toLowerCase().includes(q)) return false;
+      if (q && !`${t.name} ${t.artists.join(" ")} ${t.album} ${t.tags.map((x) => x.name).join(" ")}`.toLowerCase().includes(q))
+        return false;
+      if (tagFilter && !t.tags.some((x) => x.name.toLowerCase() === tagFilter.toLowerCase())) return false;
       if (!bpmInRange(t.bpm, bpmMin ? Number(bpmMin) : null, bpmMax ? Number(bpmMax) : null, halfDouble)) return false;
       if (ref && (keyRelation(ref, t.key)?.score ?? -1) < minScore) return false;
       if (eMin != null && (t.energy == null || t.energy < eMin)) return false;
@@ -153,7 +161,19 @@ export function Library({
       if (vb == null) return -1;
       return (va < vb ? -1 : va > vb ? 1 : 0) * sort.dir;
     });
-  }, [tracks, text, bpmMin, bpmMax, halfDouble, keyRef, includeBoosts, energyMin, energyMax, onlyMissing, hideInSet, inSet, reference, sort]);
+  }, [tracks, text, tagFilter, bpmMin, bpmMax, halfDouble, keyRef, includeBoosts, energyMin, energyMax, onlyMissing, hideInSet, inSet, reference, sort]);
+
+  /** Tags in the current list with how many tracks have each, most common first. */
+  const tagCounts = useMemo(() => {
+    const counts = new Map<string, { name: string; n: number }>();
+    for (const t of tracks)
+      for (const tag of t.tags) {
+        const k = tag.name.toLowerCase();
+        counts.set(k, { name: counts.get(k)?.name ?? tag.name, n: (counts.get(k)?.n ?? 0) + 1 });
+      }
+    return [...counts.values()].sort((a, b) => b.n - a.n || a.name.localeCompare(b.name));
+  }, [tracks]);
+  const tagNames = useMemo(() => tagCounts.map((c) => c.name), [tagCounts]);
 
   const header = (key: SortKey, label: string, className = "") => (
     <th className={className}>
@@ -219,6 +239,11 @@ export function Library({
   };
 
   const updateTrack = (updated: TrackView) => setTracks((ts) => ts.map((t) => (t.id === updated.id ? updated : t)));
+  /** After a tag edit: update the row, and reload the set if the track is in it (its rows show tags too). */
+  const updateTags = (updated: TrackView) => {
+    updateTrack(updated);
+    if (inSet.has(updated.id)) bump();
+  };
 
   const missingCount = tracks.filter((t) => t.bpm == null || t.key == null).length;
 
@@ -254,6 +279,17 @@ export function Library({
             title={`Fetch BPM/key/energy for tracks shown here from ReccoBeats${status.getSongBpmConfigured ? " then GetSongBPM" : ""}`}
           >
             ♫ Find BPM/key
+          </button>
+          <button
+            onClick={() => startLookup(false, "tags")}
+            disabled={!!busy || lookup?.running || !tracks.length || !status.discogsConfigured}
+            title={
+              status.discogsConfigured
+                ? "Fetch genre/style tags for tracks shown here from Discogs (about one track a second)"
+                : "Add DISCOGS_TOKEN to .env to look up genre/style tags (see the README)"
+            }
+          >
+            🏷 Find tags
           </button>
         </div>
       </div>
@@ -315,6 +351,19 @@ export function Library({
           –
           <input className="num" value={energyMax} onChange={(e) => setEnergyMax(e.target.value)} placeholder="10" inputMode="numeric" />
         </label>
+        {tagCounts.length > 0 && (
+          <label>
+            Tag
+            <select value={tagFilter} onChange={(e) => setTagFilter(e.target.value)}>
+              <option value="">any</option>
+              {tagCounts.map((c) => (
+                <option key={c.name} value={c.name}>
+                  {c.name} ({c.n})
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <label>
           <input type="checkbox" checked={onlyMissing} onChange={(e) => setOnlyMissing(e.target.checked)} /> missing data only
         </label>
@@ -334,7 +383,22 @@ export function Library({
               <progress max={lookup.total || 1} value={lookup.done} />
             </span>
           )}
-          {lookup && !lookup.running && !lookup.error && !busy && (
+          {lookup && !lookup.running && !lookup.error && !busy && lookupWhat === "tags" && (
+            <span>
+              {" "}
+              Tag lookup finished: found Discogs tags for {lookup.found} of {lookup.total} tracks.{" "}
+              {lookup.found < lookup.total && (
+                <>
+                  Add tags by hand in the Tags column, or{" "}
+                  <button className="link" onClick={() => startLookup(true, "tags")}>
+                    retry previous misses
+                  </button>
+                  .
+                </>
+              )}
+            </span>
+          )}
+          {lookup && !lookup.running && !lookup.error && !busy && lookupWhat === "attrs" && (
             <span>
               {" "}
               Lookup finished: found data for {lookup.found} tracks.{" "}
@@ -402,6 +466,7 @@ export function Library({
               {header("bpm", "BPM", "num-col")}
               {header("key", "Key")}
               {header("energy", "Energy", "energy-col")}
+              <th>Tags</th>
               <th className="num-col">Time</th>
             </tr>
           </thead>
@@ -476,6 +541,9 @@ export function Library({
                     }
                   />{" "}
                   <SourceTag source={t.energySource} />
+                </td>
+                <td className="tags-col">
+                  <TagCell track={t} allTags={tagNames} onChange={updateTags} />
                 </td>
                 <td className="num-col muted">{formatDuration(t.durationMs)}</td>
               </tr>

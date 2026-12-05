@@ -1,7 +1,8 @@
 import { camelotFromPitchClass, parseKey } from "../shared/music";
 import type { LookupProgress } from "../shared/types";
 import { config } from "./config";
-import { db, getTrackViews, setTrackAttrs } from "./db";
+import { db, getTrackViews, setDiscogsTags, setTrackAttrs } from "./db";
+import { discogsTags } from "./discogs";
 import { normalizeTitle } from "./text";
 
 /**
@@ -18,6 +19,9 @@ import { normalizeTitle } from "./text";
  *    key after step 1. Their terms ask for a visible link back to getsongbpm.com
  *    (the app's footer has one).
  *
+ * Genre/style tags come from Discogs, in a separate lookup ("Find tags"),
+ * because Discogs is slower: about one track a second (see discogs.ts).
+ *
  * Only one lookup runs at a time; the UI polls `progress` to show a bar.
  */
 
@@ -29,11 +33,12 @@ export const lookupProgress = () => progress;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** Start a lookup for the given tracks in the background. */
-export function startLookup(trackIds: string[], retryMisses: boolean): void {
+/** Start a lookup for the given tracks in the background: BPM/key/energy, or tags. */
+export function startLookup(trackIds: string[], retryMisses: boolean, what: "attrs" | "tags" = "attrs"): void {
   if (progress.running) throw new Error("A lookup is already running.");
+  if (what === "tags" && !config.discogsToken) throw new Error("Add DISCOGS_TOKEN to .env to look up tags (see the README).");
   progress = { running: true, total: trackIds.length, done: 0, found: 0, phase: "Starting", error: null };
-  runLookup(trackIds, retryMisses)
+  (what === "tags" ? runTagLookup(trackIds, retryMisses) : runLookup(trackIds, retryMisses))
     .catch((err: unknown) => {
       progress.error = err instanceof Error ? err.message : String(err);
     })
@@ -100,6 +105,25 @@ async function runLookup(trackIds: string[], retryMisses: boolean): Promise<void
     }
     progress.done++;
     await sleep(400); // text search is heavier on their side; stay well under their rate limit
+  }
+}
+
+/** Discogs styles for tracks that haven't been looked up yet (or missed, when retrying). */
+async function runTagLookup(trackIds: string[], retryMisses: boolean): Promise<void> {
+  const looked = (id: string) => Boolean(db.prepare("SELECT 1 FROM tag_matches WHERE track_id = ? AND source = 'discogs'").get(id));
+  const todo = getTrackViews(trackIds).filter((t) => !looked(t.id) && (retryMisses || !isMiss(t.id, "discogs")));
+  progress.phase = "Discogs";
+  progress.total = todo.length;
+  progress.done = 0;
+  for (const t of todo) {
+    const hit = await discogsTags(t); // paces itself
+    if (hit) {
+      setDiscogsTags(t.id, hit.tags, hit.match);
+      progress.found++;
+    } else {
+      recordMiss(t.id, "discogs");
+    }
+    progress.done++;
   }
 }
 

@@ -42,6 +42,29 @@ export interface TrackView {
   bySource: Partial<Record<AttrSource, SourceValues>>;
   /** True when sources disagree on key, or on BPM by more than 2%. */
   conflict: boolean;
+  /**
+   * Genre/style tags shown for the track: Discogs styles you haven't deleted,
+   * then the tags you added yourself. A name appears once even if both have it.
+   */
+  tags: TagView[];
+  /** Discogs tags you deleted. Kept so a new lookup doesn't bring them back; they can be restored. */
+  hiddenTags: string[];
+  /** The Discogs release the tags came from, so a wrong match is easy to spot. */
+  tagMatch: TagMatch | null;
+}
+
+/** Where a tag came from: you, or a Discogs release's styles. */
+export type TagSource = "manual" | "discogs";
+
+export interface TagView {
+  name: string;
+  source: TagSource;
+}
+
+export interface TagMatch {
+  title: string;
+  year: number | null;
+  url: string;
 }
 
 export interface PlaylistView {
@@ -65,6 +88,8 @@ export interface StatusView {
   spotifyConfigured: boolean;
   redirectUri: string;
   getSongBpmConfigured: boolean;
+  /** Is DISCOGS_TOKEN set (needed for the genre/style tag lookup)? */
+  discogsConfigured: boolean;
   claudeConfigured: boolean;
   /** Local Ollama reader: is the server running, and is the configured model pulled? */
   ollama: { reachable: boolean; model: string; installed: boolean };

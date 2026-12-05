@@ -5,6 +5,7 @@ import type { RowSelection } from "../rowSelection";
 import type { Entry, Group } from "../setModel";
 import { artistLine, EnergyMeter, KeyBadge } from "./bits";
 import { PlayButton, usePlayTrack } from "./PlayerBar";
+import { TagChips } from "./Tags";
 
 /**
  * The right half of the full-width set builder (library hidden): lists of
@@ -182,6 +183,7 @@ function SublistCard({
               {e.track.name}
               <span className="muted"> – {artistLine(e.track)}</span>
             </span>
+            <TagChips track={e.track} max={2} />
             <KeyBadge code={e.track.key} />
             <span className="num">{e.track.bpm != null ? e.track.bpm.toFixed(e.track.bpm % 1 ? 1 : 0) : "–"}</span>
             <EnergyMeter value={e.track.energy} compact />

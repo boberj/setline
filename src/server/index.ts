@@ -5,7 +5,7 @@ import { z } from "zod";
 import { parseKey } from "../shared/music";
 import type { PlaylistView, StatusView } from "../shared/types";
 import { config } from "./config";
-import { db, getTrackViews, libraryTrackIds, playlistTrackIds, setTrackAttrs } from "./db";
+import { db, editTags, getTrackViews, libraryTrackIds, playlistTrackIds, setTrackAttrs } from "./db";
 import { lookupProgress, startLookup } from "./lookup";
 import { ollamaStatus } from "./ollama";
 import { extractFromScreenshots } from "./screenshots";
@@ -93,6 +93,7 @@ app.get("/api/status", async (_req, res) => {
     spotifyConfigured: Boolean(config.spotifyClientId),
     redirectUri: config.spotifyRedirectUri,
     getSongBpmConfigured: Boolean(config.getSongBpmApiKey),
+    discogsConfigured: Boolean(config.discogsToken),
     claudeConfigured: config.hasAnthropicKey || fs.existsSync(path.join(process.env.HOME ?? "", ".config/anthropic")),
     ollama: await ollamaStatus(),
     playbackScopes: Boolean(user) && hasPlaybackScopes(),
@@ -186,17 +187,45 @@ app.put("/api/tracks/:id/attrs", (req, res) => {
   res.json(getTrackViews([req.params.id])[0] ?? null);
 });
 
+/**
+ * Edit a track's tags: add your own, remove any (yours are deleted, Discogs
+ * ones hidden so a new lookup doesn't bring them back), or restore the hidden ones.
+ */
+app.put("/api/tracks/:id/tags", (req, res) => {
+  const tag = z.string().trim().min(1).max(40);
+  const body = parse(
+    z.object({
+      add: z.array(tag).max(20).default([]),
+      remove: z.array(tag).max(50).default([]),
+      restore: z.boolean().default(false),
+    }),
+    req.body,
+  );
+  const track = getTrackViews([req.params.id])[0];
+  if (!track) {
+    res.status(404).json({ error: "Unknown track." });
+    return;
+  }
+  editTags(track.id, body);
+  res.json(getTrackViews([track.id])[0]);
+});
+
 // ---------------------------------------------------------------------------
-// BPM/key lookup (ReccoBeats → GetSongBPM)
+// Lookups: BPM/key (ReccoBeats → GetSongBPM) and tags (Discogs)
 // ---------------------------------------------------------------------------
 
 app.post("/api/lookup", (req, res) => {
   const body = parse(
-    z.object({ playlistId: z.string().optional(), trackIds: z.array(z.string()).optional(), retryMisses: z.boolean().default(false) }),
+    z.object({
+      playlistId: z.string().optional(),
+      trackIds: z.array(z.string()).optional(),
+      retryMisses: z.boolean().default(false),
+      what: z.enum(["attrs", "tags"]).default("attrs"),
+    }),
     req.body,
   );
   const ids = body.trackIds ?? (body.playlistId ? playlistTrackIds(body.playlistId) : libraryTrackIds());
-  startLookup(ids, body.retryMisses);
+  startLookup(ids, body.retryMisses, body.what);
   res.json(lookupProgress());
 });
 

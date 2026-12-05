@@ -36,6 +36,7 @@ import { useRowDrag, type DragPayload, type DropTarget } from "../useRowDrag";
 import { artistLine, EnergyMeter, KeyBadge, TransitionInfo } from "./bits";
 import { CurveChart } from "./CurveChart";
 import { PlayButton, usePlayTrack } from "./PlayerBar";
+import { TagChips } from "./Tags";
 import { DeleteSublistDialog, GroupName, Sublists, type RowHandlers } from "./Sublists";
 
 /**
@@ -799,6 +800,7 @@ function SetRow({ entry, index, previous, selected, faded, setTrackIds, rows }: 
           {t.name}
           <span className="muted"> – {artistLine(t)}</span>
         </span>
+        <TagChips track={t} max={2} />
         <KeyBadge code={t.key} />
         <span className="num" title="BPM">
           {t.bpm != null ? t.bpm.toFixed(t.bpm % 1 ? 1 : 0) : "–"}

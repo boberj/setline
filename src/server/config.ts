@@ -21,6 +21,8 @@ export const config = {
   spotifyClientId: env("SPOTIFY_CLIENT_ID"),
   spotifyRedirectUri: env("SPOTIFY_REDIRECT_URI") || "http://127.0.0.1:8888/auth/callback",
   getSongBpmApiKey: env("GETSONGBPM_API_KEY"),
+  /** Personal access token from https://www.discogs.com/settings/developers, for genre/style tags. */
+  discogsToken: env("DISCOGS_TOKEN"),
   /** The Anthropic SDK reads the key itself; we only use this to show status in the UI. */
   hasAnthropicKey: Boolean(env("ANTHROPIC_API_KEY") || env("ANTHROPIC_AUTH_TOKEN") || env("ANTHROPIC_PROFILE")),
   /** Local Ollama server, for reading screenshots without the Claude API. */

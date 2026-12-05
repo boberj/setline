@@ -101,6 +101,24 @@ sources disagree, for example one says 124 BPM and another says 62 (half-time).
   bottom has pause, skip, seek and volume, and the playing track is
   highlighted in both lists. Setline also shows up as a device called
   "Setline" in Spotify's device menu, and your keyboard's media keys work.
+- **Genre/style tags:** **🏷 Find tags** fetches tags from Discogs for the
+  tracks shown (it needs a token; see setup step 4b). Discogs describes
+  releases, not single tracks, so Setline searches for a release with a track
+  of that title by that artist and uses the release's styles (or its broad
+  genre if it has no styles). It prefers the artist's own record over a
+  "Various Artists" compilation and the original over a reissue. Discogs
+  allows about one request a second, so a big library takes a while: 600
+  tracks take roughly 10–20 minutes. Tracks already looked up are skipped
+  next time.
+  - **Editing:** click a track's Tags cell. Type a tag and press Enter (or a
+    comma) to add your own; your tags sit alongside the Discogs ones, which
+    are outlined while yours are filled. Press × on any tag to delete it, or
+    **Delete all N Discogs tags** to clear a bad match in one go. A deleted
+    Discogs tag stays deleted when tags are looked up again, and **Restore**
+    brings it back. The editor also links the Discogs release it matched, so
+    you can check a doubtful one.
+  - **Using them:** the **Tag** filter shows the tracks with one tag, and the
+    text filter searches tags too. Set and sublist rows show the first tags.
 - **Push to Spotify:** saves the set as a private playlist, or updates the one
   pushed earlier. Open it in Spotify, turn on Mix, and fine-tune the
   transitions there.
@@ -208,6 +226,14 @@ Register for a free key at <https://getsongbpm.com/api> and put it in `.env` as
 `GETSONGBPM_API_KEY=`. Their terms ask for a visible link back to them; the
 app's footer shows one whenever the key is set.
 
+### 4b. Optional: genre/style tags from Discogs
+
+Discogs files releases under specific styles such as Deep House, Tech House or
+Breaks, which is what **🏷 Find tags** fetches. Log in to Discogs (a free
+account is enough), open <https://www.discogs.com/settings/developers>, press
+**Generate new token**, and put it in `.env` as `DISCOGS_TOKEN=`. Restart the
+server afterwards.
+
 ### 5. Run it
 
 ```bash
@@ -232,7 +258,8 @@ In that mode, open <http://127.0.0.1:8888>.
 ## Typical workflow
 
 1. **Set builder → playlist menu:** pick a playlist and press **⇣ Sync tracks**.
-2. Press **♫ Find BPM/key** to fill in data from ReccoBeats, then GetSongBPM.
+2. Press **♫ Find BPM/key** to fill in data from ReccoBeats, then GetSongBPM,
+   and **🏷 Find tags** for genre/style tags from Discogs.
 3. For tracks still missing data, or to use Spotify's own analysis: open the
    playlist in Spotify, turn on **Mix**, and screenshot the transition editor.
    Then go to **Screenshot import**, pick the same playlist, and paste or drop
@@ -269,18 +296,20 @@ src/shared/music.ts       Camelot parsing, key/BPM compatibility, suggestions, h
 src/shared/types.ts       JSON shapes shared by server and browser
 src/server/index.ts       Express routes (/auth/*, /api/*)
 src/server/spotify.ts     PKCE login, token refresh, playlist sync, push to Spotify
-src/server/lookup.ts      ReccoBeats + GetSongBPM background lookup
+src/server/lookup.ts      Background lookups: ReccoBeats + GetSongBPM, and Discogs tags
+src/server/discogs.ts     Discogs search and picking the release whose styles become tags
 src/server/screenshots.ts Screenshot reading: shared prompt, Claude reader, track matching
 src/server/ollama.ts      Screenshot reading with a local Ollama model
 src/server/db.ts          SQLite schema and the source-priority logic
 src/server/sets.ts        Set storage and pushing
-src/web/                  React UI (Library, SetPanel, Sublists, ScreenshotImport, CurveChart, PlayerBar)
+src/web/                  React UI (Library, SetPanel, Sublists, Tags, ScreenshotImport, CurveChart, PlayerBar)
 src/web/setModel.ts       The set, its sublists and sections as data, and every edit (pure functions)
 src/web/useRowDrag.ts     Pointer dragging for set rows, sublist rows and whole lists/sections
 src/web/rowSelection.ts   Click/Ctrl/Shift selection for the set and the sublists
 src/web/player.tsx        Web Playback SDK wrapper: device, play/pause/seek, current track
 test/music.test.ts        Unit tests for the music logic
 test/setModel.test.ts     Unit tests for moving tracks, lists and sections
+test/discogs.test.ts      Unit tests for choosing a Discogs release
 ```
 
 Your data lives in `data/dj.sqlite`. Back it up to keep your manual edits and

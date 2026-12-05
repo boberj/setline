@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { config } from "./config";
-import { SOURCE_PRIORITY, type AttrSource, type SourceValues, type TrackView } from "../shared/types";
+import { SOURCE_PRIORITY, type AttrSource, type SourceValues, type TagMatch, type TagView, type TrackView } from "../shared/types";
 
 /**
  * Local storage uses SQLite through Node's built-in `node:sqlite` module, so
@@ -49,6 +49,28 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS lookup_misses (
     track_id TEXT NOT NULL,
     source TEXT NOT NULL,
+    checked_at TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (track_id, source)
+  );
+
+  -- Genre/style tags. source is 'manual' (yours) or 'discogs'. Deleting a
+  -- Discogs tag only hides it, so the next lookup doesn't bring it back.
+  -- Names compare case-insensitively ("deep house" = "Deep House").
+  CREATE TABLE IF NOT EXISTS track_tags (
+    track_id TEXT NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
+    source TEXT NOT NULL,
+    tag TEXT NOT NULL COLLATE NOCASE,
+    hidden INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (track_id, source, tag)
+  );
+
+  -- Which release an automatic tag lookup matched, shown in the tag editor.
+  CREATE TABLE IF NOT EXISTS tag_matches (
+    track_id TEXT NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
+    source TEXT NOT NULL,
+    title TEXT NOT NULL,
+    year INTEGER,
+    url TEXT NOT NULL,
     checked_at TEXT NOT NULL DEFAULT (datetime('now')),
     PRIMARY KEY (track_id, source)
   );
@@ -200,6 +222,81 @@ export function setTrackAttrs(trackId: string, source: AttrSource, values: Sourc
   db.prepare("DELETE FROM lookup_misses WHERE track_id = ? AND source = ?").run(trackId, source);
 }
 
+// ---------------------------------------------------------------------------
+// Tags
+// ---------------------------------------------------------------------------
+
+/** Tidy a tag typed by hand: trim and squeeze spaces. Empty means "not a tag". */
+export const cleanTag = (s: string) => s.replace(/\s+/g, " ").trim().slice(0, 40);
+
+/**
+ * Store what a Discogs lookup found. Tags from an earlier lookup that the new
+ * one doesn't have go away (deleted ones too, so "Restore" never brings back
+ * a tag Discogs no longer gives); tags you deleted that it still has stay deleted.
+ */
+export function setDiscogsTags(trackId: string, tags: string[], match: TagMatch): void {
+  tx(() => {
+    const keep = new Set(tags.map((t) => t.toLowerCase()));
+    const old = db.prepare("SELECT tag FROM track_tags WHERE track_id = ? AND source = 'discogs'").all(trackId) as {
+      tag: string;
+    }[];
+    for (const { tag } of old) {
+      if (!keep.has(tag.toLowerCase())) {
+        db.prepare("DELETE FROM track_tags WHERE track_id = ? AND source = 'discogs' AND tag = ?").run(trackId, tag);
+      }
+    }
+    for (const tag of tags) {
+      db.prepare("INSERT INTO track_tags (track_id, source, tag) VALUES (?, 'discogs', ?) ON CONFLICT DO NOTHING").run(trackId, tag);
+    }
+    db.prepare(
+      `INSERT INTO tag_matches (track_id, source, title, year, url) VALUES (?, 'discogs', ?, ?, ?)
+       ON CONFLICT DO UPDATE SET title = excluded.title, year = excluded.year, url = excluded.url, checked_at = datetime('now')`,
+    ).run(trackId, match.title, match.year, match.url);
+    db.prepare("DELETE FROM lookup_misses WHERE track_id = ? AND source = 'discogs'").run(trackId);
+  });
+}
+
+/**
+ * Edit a track's tags: `add` your own; `remove` takes a tag off whatever its
+ * source (yours are deleted, Discogs ones hidden); `restore` un-hides the
+ * Discogs tags you deleted.
+ */
+export function editTags(trackId: string, edit: { add: string[]; remove: string[]; restore: boolean }): void {
+  tx(() => {
+    for (const raw of edit.remove) {
+      const tag = cleanTag(raw);
+      db.prepare("DELETE FROM track_tags WHERE track_id = ? AND source = 'manual' AND tag = ?").run(trackId, tag);
+      db.prepare("UPDATE track_tags SET hidden = 1 WHERE track_id = ? AND source <> 'manual' AND tag = ?").run(trackId, tag);
+    }
+    if (edit.restore) db.prepare("UPDATE track_tags SET hidden = 0 WHERE track_id = ?").run(trackId);
+    for (const raw of edit.add) {
+      const tag = cleanTag(raw);
+      if (tag) db.prepare("INSERT INTO track_tags (track_id, source, tag) VALUES (?, 'manual', ?) ON CONFLICT DO NOTHING").run(trackId, tag);
+    }
+  });
+}
+
+interface TagRow {
+  track_id: string;
+  source: string;
+  tag: string;
+  hidden: number;
+}
+
+/** Visible tags (Discogs first, then yours, each name once) and the deleted Discogs ones. */
+function buildTags(rows: TagRow[]): { tags: TagView[]; hiddenTags: string[] } {
+  const manual = rows.filter((r) => r.source === "manual");
+  const mine = new Set(manual.map((r) => r.tag.toLowerCase()));
+  const external = rows.filter((r) => r.source !== "manual" && !mine.has(r.tag.toLowerCase()));
+  return {
+    tags: [
+      ...external.filter((r) => !r.hidden).map((r) => ({ name: r.tag, source: r.source as TagView["source"] })),
+      ...manual.map((r) => ({ name: r.tag, source: "manual" as const })),
+    ],
+    hiddenTags: external.filter((r) => r.hidden).map((r) => r.tag),
+  };
+}
+
 interface TrackRow {
   id: string;
   uri: string;
@@ -252,6 +349,8 @@ export function getTrackViews(ids: string[]): TrackView[] {
   const unique = [...new Set(ids)];
   const rows = new Map<string, TrackRow>();
   const attrs = new Map<string, AttrRow[]>();
+  const tagRows = new Map<string, TagRow[]>();
+  const matches = new Map<string, TagMatch>();
   for (let i = 0; i < unique.length; i += 500) {
     const chunk = unique.slice(i, i + 500);
     const marks = chunk.map(() => "?").join(",");
@@ -264,6 +363,18 @@ export function getTrackViews(ids: string[]): TrackView[] {
       const list = attrs.get(a.track_id) ?? [];
       list.push(a);
       attrs.set(a.track_id, list);
+    }
+    for (const t of db
+      .prepare(`SELECT track_id, source, tag, hidden FROM track_tags WHERE track_id IN (${marks}) ORDER BY rowid`)
+      .all(...chunk) as unknown as TagRow[]) {
+      const list = tagRows.get(t.track_id) ?? [];
+      list.push(t);
+      tagRows.set(t.track_id, list);
+    }
+    for (const m of db
+      .prepare(`SELECT track_id, title, year, url FROM tag_matches WHERE source = 'discogs' AND track_id IN (${marks})`)
+      .all(...chunk) as unknown as (TagMatch & { track_id: string })[]) {
+      matches.set(m.track_id, { title: m.title, year: m.year, url: m.url });
     }
   }
 
@@ -293,6 +404,8 @@ export function getTrackViews(ids: string[]): TrackView[] {
       energySource: energy.source,
       bySource,
       conflict: hasConflict(bySource),
+      ...buildTags(tagRows.get(id) ?? []),
+      tagMatch: matches.get(id) ?? null,
     });
   }
   return views;

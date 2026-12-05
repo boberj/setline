@@ -140,7 +140,11 @@ export function App() {
               </a>
             </>
           )}
-          . Source tags: S = screenshot, M = manual, R = ReccoBeats, G = GetSongBPM. <EnergyLegend />
+          . Source tags: S = screenshot, M = manual, R = ReccoBeats, G = GetSongBPM. Genre tags: data provided by{" "}
+          <a href="https://www.discogs.com" target="_blank" rel="noreferrer">
+            Discogs
+          </a>{" "}
+          (outlined) and you (filled). <EnergyLegend />
         </footer>
       </div>
     </PlayerProvider>
@@ -181,6 +185,13 @@ function Setup({ status }: { status: StatusView }) {
         </li>
         <li>
           {check(status.getSongBpmConfigured)} <em>Optional:</em> for the GetSongBPM fallback, add <code>GETSONGBPM_API_KEY</code>.
+        </li>
+        <li>
+          {check(status.discogsConfigured)} <em>Optional:</em> for genre/style tags, add a{" "}
+          <a href="https://www.discogs.com/settings/developers" target="_blank" rel="noreferrer">
+            Discogs personal access token
+          </a>{" "}
+          as <code>DISCOGS_TOKEN</code>.
         </li>
       </ol>
       <p className="muted">

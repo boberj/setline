@@ -135,7 +135,7 @@ button.add { padding: 0 7px; line-height: 20px; font-weight: 700; }
   position: fixed; top: -1000px; left: 0; max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   background: var(--accent); color: #fff; font-weight: 600; padding: 4px 10px; border-radius: 12px;
 }
-.set-track { display: grid; grid-template-columns: 18px 26px 22px 32px 1fr 52px 40px 66px 24px; align-items: center; gap: 8px; padding: 4px 6px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-2); cursor: grab; }
+.set-track { display: grid; grid-template-columns: 18px 26px 22px 32px minmax(0, 1fr) fit-content(30%) 52px 40px 66px 24px; align-items: center; gap: 8px; padding: 4px 6px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-2); cursor: grab; }
 .set-item.selected .set-track { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; background: #1e3350; }
 .set-track img, .img-ph { border-radius: 3px; width: 32px; height: 32px; background: #333; }
 .set-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -309,7 +309,7 @@ button.collapse { background: none; border: none; padding: 0 4px; color: var(--t
 .sublist-head a { text-decoration: none; }
 .sublist-rows { list-style: none; margin: 0; padding: 4px 6px 6px; }
 .sublist-row {
-  display: grid; grid-template-columns: 14px 24px 1fr 52px 40px 66px 24px; gap: 8px; align-items: center;
+  display: grid; grid-template-columns: 14px 24px minmax(0, 1fr) fit-content(30%) 52px 40px 66px 24px; gap: 8px; align-items: center;
   padding: 4px 6px; border: 1px solid transparent; border-bottom-color: #262626; border-radius: 6px; cursor: grab; user-select: none;
 }
 .sublist-row.selected { border-color: var(--accent); background: #1e3350; }
@@ -323,3 +323,26 @@ button.collapse { background: none; border: none; padding: 0 4px; color: var(--t
 .modal p { margin: 0; color: #c4c4c4; line-height: 1.5; }
 .modal-actions { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }
 button.link-plain { background: none; border-color: transparent; color: var(--text-secondary); }
+
+/* Genre/style tags. Discogs tags are outlined, your own are filled. */
+.tag-chips { display: inline-flex; gap: 4px; max-width: 220px; overflow: hidden; white-space: nowrap; }
+.tag { display: inline-flex; align-items: center; gap: 2px; padding: 0 6px; border-radius: 9px; font-size: 11px; line-height: 17px; white-space: nowrap; }
+.tag-discogs { border: 1px solid #4a5a70; color: #b8c6d8; }
+.tag-manual { border: 1px solid #2f6f4f; background: #1d3d2c; color: #c4ecd4; }
+.tag-more { font-size: 11px; color: var(--text-secondary); }
+.tags-col { max-width: 200px; }
+button.tag-cell { background: none; border: 1px solid transparent; padding: 1px 3px; border-radius: 5px; max-width: 200px; overflow: hidden; text-align: left; cursor: pointer; }
+button.tag-cell:hover, button.tag-cell[aria-expanded="true"] { border-color: var(--border); background: var(--surface-2); }
+.tag-add-hint { font-size: 11px; color: var(--text-secondary); opacity: 0; }
+tr:hover .tag-add-hint, button.tag-cell:focus-visible .tag-add-hint { opacity: 1; }
+.tag-editor { position: fixed; z-index: 1100; width: 320px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-1); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55); display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
+.tag-editor-head { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tag-editor-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.tag-editor-chips .tag { font-size: 12px; line-height: 20px; padding-right: 2px; }
+.tag-x { background: none; border: none; padding: 0 4px; font-size: 13px; line-height: 1; color: inherit; opacity: 0.7; cursor: pointer; }
+.tag-x:hover { opacity: 1; }
+.tag-editor-foot { display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+.tag-legend { display: flex; align-items: center; gap: 4px; margin-top: 2px; }
+.error-text { color: var(--critical); font-size: 12px; }
+/* In set and sublist rows the tag column is capped; fade a chip cut off at the edge instead of slicing it. */
+.set-track .tag-chips, .sublist-row .tag-chips { max-width: 100%; -webkit-mask-image: linear-gradient(to left, transparent 0, #000 12px); mask-image: linear-gradient(to left, transparent 0, #000 12px); }
