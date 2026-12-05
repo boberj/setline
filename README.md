@@ -42,14 +42,16 @@ sources disagree, for example one says 124 BPM and another says 62 (half-time).
   **+ Add N to set** adds the selection in the order shown.
   **+ Add whole playlist to set** adds every track of the current playlist in
   playlist order. If no set exists yet, it creates one named after the
-  playlist. Both bulk adds skip tracks that are already in the set.
+  playlist. Both bulk adds skip tracks that are already used, in the set or
+  one of its sublists. The library dims used tracks, and **hide tracks in set
+  or sublists** hides them.
 - **Drag and drop into the set:** drag library tracks onto the set panel. A
   blue line shows where they'll be inserted (dropping below the last track,
   or anywhere else on the panel, adds them at the end). As in Windows Explorer,
   dragging a selected track carries the whole selection, and dragging an
   unselected track carries just that one. A multi-track drag skips tracks
-  already in the set; a single track is added even if it's there.
-- **Set builder:** add tracks with **+** or a double-click in the library.
+  already used (in the set or a sublist); a single track is added even if it's there.
+- **Set builder:** add tracks with **+**, Enter or a drag from the library.
   Set tracks use the same click, Ctrl+click and Shift+click selection as the
   library. Reorder by dragging a track from anywhere on its row; dragging a
   selected track moves the whole selection. From the keyboard, **Alt+↑/↓**
@@ -100,7 +102,7 @@ sources disagree, for example one says 124 BPM and another says 62 (half-time).
 - **Playback in the browser** (Spotify's Web Playback SDK, Premium only):
   press **▶** on a set track (or double-click it) to play the set from there;
   on the track that's already playing it pauses or resumes. **⏭** carries on
-  through the set. **▶** on a library row plays the list shown from that row.
+  through the set. **▶** on a library row (or a double-click on it) plays the list shown from that row.
   Hover a set track and press **▶ Preview mix** on its transition line to hear
   the last 30 seconds of the previous track run into it. The player bar at the
   bottom has pause, skip, seek and volume, and the playing track is

@@ -144,7 +144,12 @@ export function SetPanel({
     (sel.list === SET ? entries.find((e) => e.uid === sel.cursor) : undefined) ?? entries.at(-1) ?? null;
 
   useEffect(() => onSelectionChange(selectedEntry?.track ?? null), [selectedEntry?.track]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => onTrackIdsChange(new Set(entries.map((e) => e.track.id))), [entries]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Tracks in the set or any of its sublists count as used: the library dims them.
+  const usedIds = useMemo(
+    () => new Set([...model.entries, ...sublists(model).flatMap((g) => g.entries)].map((e) => e.track.id)),
+    [model],
+  );
+  useEffect(() => onTrackIdsChange(usedIds), [usedIds]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** Apply a change locally right away, and save it to the server in the background (in order). */
   const save = (next: SetModel) => {
@@ -172,7 +177,8 @@ export function SetPanel({
    * playlist is added).
    */
   const insert = async ({ tracks, skipExisting, setName, position }: AddRequest, section?: string | null) => {
-    const present = new Set(skipExisting ? entries.map((e) => e.track.id) : []);
+    // A bulk add skips tracks already used, in the set or a sublist.
+    const present = new Set(skipExisting ? usedIds : []);
     const toAdd = tracks.filter((t) => {
       if (present.has(t.id)) return false;
       if (skipExisting) present.add(t.id); // also drops repeats within the request
@@ -180,12 +186,14 @@ export function SetPanel({
     });
     const skipped = tracks.length - toAdd.length;
     if (!toAdd.length) {
-      setMessage(tracks.length === 1 ? "That track is already in the set." : `All ${tracks.length} tracks are already in the set.`);
+      setMessage(
+        tracks.length === 1 ? "That track is already in the set." : `All ${tracks.length} tracks are already in the set or its sublists.`,
+      );
       return;
     }
     const summary =
       tracks.length > 1
-        ? `Added ${toAdd.length} track${toAdd.length === 1 ? "" : "s"}${skipped ? ` (${skipped} already in the set were skipped)` : ""}.`
+        ? `Added ${toAdd.length} track${toAdd.length === 1 ? "" : "s"}${skipped ? ` (${skipped} already in the set or its sublists were skipped)` : ""}.`
         : null;
     if (setId == null) {
       await createSet(setName ?? "New set", toAdd.map((t) => t.id));
@@ -488,10 +496,9 @@ export function SetPanel({
   const player = usePlayer(); // to highlight a suggestion that's playing
   const suggestions = useMemo(() => {
     if (!selectedEntry || wide) return [];
-    const inSet = new Set(entries.map((e) => e.track.id));
-    const pool = library.filter((t) => !inSet.has(t.id) && (t.bpm != null || t.key != null));
+    const pool = library.filter((t) => !usedIds.has(t.id) && (t.bpm != null || t.key != null));
     return suggestNext(selectedEntry.track, pool, direction, 12);
-  }, [selectedEntry, entries, library, direction, wide]);
+  }, [selectedEntry, usedIds, library, direction, wide]);
 
   const setTrackIds = entries.map((e) => e.track.id);
   const suggestionIds = suggestions.map((x) => x.track.id);

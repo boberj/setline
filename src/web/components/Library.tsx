@@ -8,7 +8,7 @@ import { endTrackDrag, startTrackDrag } from "../trackDrag";
 import { useListSelection } from "../useListSelection";
 import { saveManualField } from "../trackEdit";
 import { artistLine, EditableCell, EnergyPicker, KeyBadge, SourceTag, sourcesTooltip } from "./bits";
-import { PlayButton } from "./PlayerBar";
+import { PlayButton, usePlayTrack } from "./PlayerBar";
 import { TagCell } from "./Tags";
 
 /**
@@ -34,7 +34,7 @@ export function Library({
   bump: () => void;
   /** The set track that "compatible with selected" filters compare against. */
   reference: (MixAttrs & { name: string }) | null;
-  /** IDs of tracks already in the current set (shown dimmed, optionally hidden). */
+  /** IDs of tracks already in the current set or its sublists (shown dimmed, optionally hidden). */
   inSet: Set<string>;
   onAdd: (request: AddRequest) => void;
 }) {
@@ -192,6 +192,7 @@ export function Library({
   const visibleIds = useMemo(() => visible.map((t) => t.id), [visible]);
   const sel = useListSelection(visibleIds, source);
   const playingId = usePlayer().now?.trackId;
+  const playTrack = usePlayTrack();
   const selectedTracks = useMemo(() => {
     const byId = new Map(visible.map((t) => [t.id, t]));
     return sel.selectedInOrder.map((id) => byId.get(id)!);
@@ -368,7 +369,7 @@ export function Library({
           <input type="checkbox" checked={onlyMissing} onChange={(e) => setOnlyMissing(e.target.checked)} /> missing data only
         </label>
         <label>
-          <input type="checkbox" checked={hideInSet} onChange={(e) => setHideInSet(e.target.checked)} /> hide tracks in set
+          <input type="checkbox" checked={hideInSet} onChange={(e) => setHideInSet(e.target.checked)} /> hide tracks in set or sublists
         </label>
       </div>
 
@@ -485,11 +486,12 @@ export function Library({
                 onMouseDown={sel.onItemMouseDown}
                 onClick={(e) => onRowClick(e, t.id)}
                 onDoubleClick={(e) => {
-                  if (!(e.target as HTMLElement).closest("button, input")) addOne(t);
+                  // Double-click plays, like ▶ (the list shown, from this row). + or Enter adds.
+                  if (!(e.target as HTMLElement).closest("button, input")) playTrack(visibleIds, i);
                 }}
               >
                 <td className="row-actions">
-                  <button className="add" onClick={() => addOne(t)} title="Add to set (or double-click the row)">
+                  <button className="add" onClick={() => addOne(t)} title="Add to set (or select and press Enter)">
                     +
                   </button>
                   {/* Plays the visible list from here, so ⏭ moves on to the next row. */}
