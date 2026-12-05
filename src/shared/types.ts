@@ -88,7 +88,7 @@ export interface StatusView {
   spotifyConfigured: boolean;
   redirectUri: string;
   getSongBpmConfigured: boolean;
-  /** Is DISCOGS_TOKEN set (needed for the genre/style tag lookup)? */
+  /** Are Discogs credentials set (needed for the genre/style tag lookup)? */
   discogsConfigured: boolean;
   claudeConfigured: boolean;
   /** Local Ollama reader: is the server running, and is the configured model pulled? */

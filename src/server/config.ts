@@ -21,7 +21,13 @@ export const config = {
   spotifyClientId: env("SPOTIFY_CLIENT_ID"),
   spotifyRedirectUri: env("SPOTIFY_REDIRECT_URI") || "http://127.0.0.1:8888/auth/callback",
   getSongBpmApiKey: env("GETSONGBPM_API_KEY"),
-  /** Personal access token from https://www.discogs.com/settings/developers, for genre/style tags. */
+  /**
+   * Discogs credentials for genre/style tags, from https://www.discogs.com/settings/developers:
+   * an application's consumer key + secret, or a personal access token.
+   * Either works for searching the catalogue (same 60 requests/minute).
+   */
+  discogsKey: env("DISCOGS_KEY"),
+  discogsSecret: env("DISCOGS_SECRET"),
   discogsToken: env("DISCOGS_TOKEN"),
   /** The Anthropic SDK reads the key itself; we only use this to show status in the UI. */
   hasAnthropicKey: Boolean(env("ANTHROPIC_API_KEY") || env("ANTHROPIC_AUTH_TOKEN") || env("ANTHROPIC_PROFILE")),
@@ -46,6 +52,16 @@ export const config = {
  * Adding a scope here means existing logins lack it until you log in again;
  * the UI notices (see PLAYBACK_SCOPES) and asks you to.
  */
+/**
+ * The Authorization header for Discogs, or null when no credentials are set.
+ * An application's key + secret is used if present, else a personal token.
+ */
+export function discogsAuthorization(): string | null {
+  if (config.discogsKey && config.discogsSecret) return `Discogs key=${config.discogsKey}, secret=${config.discogsSecret}`;
+  if (config.discogsToken) return `Discogs token=${config.discogsToken}`;
+  return null;
+}
+
 export const SPOTIFY_SCOPES = [
   "playlist-read-private",
   "playlist-read-collaborative",

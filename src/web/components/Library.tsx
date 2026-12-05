@@ -286,7 +286,7 @@ export function Library({
             title={
               status.discogsConfigured
                 ? "Fetch genre/style tags for tracks shown here from Discogs (about one track a second)"
-                : "Add DISCOGS_TOKEN to .env to look up genre/style tags (see the README)"
+                : "Add Discogs credentials to .env to look up genre/style tags (see the README)"
             }
           >
             🏷 Find tags

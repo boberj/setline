@@ -1,5 +1,5 @@
 import type { TagMatch } from "../shared/types";
-import { config } from "./config";
+import { discogsAuthorization } from "./config";
 import { normalizeTitle } from "./text";
 
 /**
@@ -16,8 +16,10 @@ import { normalizeTitle } from "./text";
  * release, an artist's own release is preferred over a "Various Artists"
  * compilation, whose styles cover every track on it.
  *
- * Needs a personal access token (DISCOGS_TOKEN). Discogs allows 60 requests a
- * minute with one; we pace requests at a bit over one a second.
+ * Needs credentials: an application's consumer key and secret (DISCOGS_KEY and
+ * DISCOGS_SECRET), or a personal access token (DISCOGS_TOKEN). They're sent in
+ * a header rather than the URL, so they don't end up in logs. Discogs allows
+ * 60 requests a minute with either; we pace requests at a bit over one a second.
  */
 
 const API = "https://api.discogs.com";
@@ -55,9 +57,9 @@ async function discogsGet(path: string, params: Record<string, string>): Promise
     if (wait > 0) await sleep(wait);
     nextRequestAt = Date.now() + PACE_MS;
     const res = await fetch(url, {
-      headers: { "User-Agent": USER_AGENT, Authorization: `Discogs token=${config.discogsToken}`, Accept: "application/json" },
+      headers: { "User-Agent": USER_AGENT, Authorization: discogsAuthorization() ?? "", Accept: "application/json" },
     });
-    if (res.status === 401 || res.status === 403) throw new Error("Discogs rejected the token (check DISCOGS_TOKEN).");
+    if (res.status === 401 || res.status === 403) throw new Error("Discogs rejected the credentials (check DISCOGS_KEY and DISCOGS_SECRET, or DISCOGS_TOKEN, in .env).");
     if (res.status === 429) {
       // Over the per-minute limit: Discogs counts a moving 60-second window.
       nextRequestAt = Date.now() + 15_000 * (attempt + 1);

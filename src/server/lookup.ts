@@ -1,6 +1,6 @@
 import { camelotFromPitchClass, parseKey } from "../shared/music";
 import type { LookupProgress } from "../shared/types";
-import { config } from "./config";
+import { config, discogsAuthorization } from "./config";
 import { db, getTrackViews, setDiscogsTags, setTrackAttrs } from "./db";
 import { discogsTags } from "./discogs";
 import { normalizeTitle } from "./text";
@@ -36,7 +36,8 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** Start a lookup for the given tracks in the background: BPM/key/energy, or tags. */
 export function startLookup(trackIds: string[], retryMisses: boolean, what: "attrs" | "tags" = "attrs"): void {
   if (progress.running) throw new Error("A lookup is already running.");
-  if (what === "tags" && !config.discogsToken) throw new Error("Add DISCOGS_TOKEN to .env to look up tags (see the README).");
+  if (what === "tags" && !discogsAuthorization())
+    throw new Error("Add DISCOGS_KEY and DISCOGS_SECRET (or DISCOGS_TOKEN) to .env to look up tags (see the README).");
   progress = { running: true, total: trackIds.length, done: 0, found: 0, phase: "Starting", error: null };
   (what === "tags" ? runTagLookup(trackIds, retryMisses) : runLookup(trackIds, retryMisses))
     .catch((err: unknown) => {

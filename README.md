@@ -102,7 +102,7 @@ sources disagree, for example one says 124 BPM and another says 62 (half-time).
   highlighted in both lists. Setline also shows up as a device called
   "Setline" in Spotify's device menu, and your keyboard's media keys work.
 - **Genre/style tags:** **🏷 Find tags** fetches tags from Discogs for the
-  tracks shown (it needs a token; see setup step 4b). Discogs describes
+  tracks shown (it needs Discogs credentials; see setup step 4b). Discogs describes
   releases, not single tracks, so Setline searches for a release with a track
   of that title by that artist and uses the release's styles (or its broad
   genre if it has no styles). It prefers the artist's own record over a
@@ -229,10 +229,19 @@ app's footer shows one whenever the key is set.
 ### 4b. Optional: genre/style tags from Discogs
 
 Discogs files releases under specific styles such as Deep House, Tech House or
-Breaks, which is what **🏷 Find tags** fetches. Log in to Discogs (a free
-account is enough), open <https://www.discogs.com/settings/developers>, press
-**Generate new token**, and put it in `.env` as `DISCOGS_TOKEN=`. Restart the
-server afterwards.
+Breaks, which is what **🏷 Find tags** fetches. It needs Discogs credentials (a
+free account is enough). Log in to Discogs, open
+<https://www.discogs.com/settings/developers>, and either:
+
+- **Create an application** (recommended): give it a name such as "Setline"
+  and a one-line description, leave both URLs empty, accept the API terms, and
+  press **Create application**. Copy its **Consumer Key** and **Consumer
+  Secret** into `.env` as `DISCOGS_KEY=` and `DISCOGS_SECRET=`. Setline only
+  searches the public catalogue, so it never asks you to authorize the app.
+- **Or generate a personal access token** and put it in `.env` as
+  `DISCOGS_TOKEN=`.
+
+Both give the same access and rate limit. Restart the server afterwards.
 
 ### 5. Run it
 

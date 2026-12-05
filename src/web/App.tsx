@@ -187,11 +187,12 @@ function Setup({ status }: { status: StatusView }) {
           {check(status.getSongBpmConfigured)} <em>Optional:</em> for the GetSongBPM fallback, add <code>GETSONGBPM_API_KEY</code>.
         </li>
         <li>
-          {check(status.discogsConfigured)} <em>Optional:</em> for genre/style tags, add a{" "}
+          {check(status.discogsConfigured)} <em>Optional:</em> for genre/style tags,{" "}
           <a href="https://www.discogs.com/settings/developers" target="_blank" rel="noreferrer">
-            Discogs personal access token
+            create a Discogs application
           </a>{" "}
-          as <code>DISCOGS_TOKEN</code>.
+          and add its consumer key and secret as <code>DISCOGS_KEY</code> and <code>DISCOGS_SECRET</code> (or a personal
+          access token as <code>DISCOGS_TOKEN</code>).
         </li>
       </ol>
       <p className="muted">

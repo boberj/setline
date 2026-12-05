@@ -4,7 +4,7 @@ import express, { type NextFunction, type Request, type Response } from "express
 import { z } from "zod";
 import { parseKey } from "../shared/music";
 import type { PlaylistView, StatusView } from "../shared/types";
-import { config } from "./config";
+import { config, discogsAuthorization } from "./config";
 import { db, editTags, getTrackViews, libraryTrackIds, playlistTrackIds, setTrackAttrs } from "./db";
 import { lookupProgress, startLookup } from "./lookup";
 import { ollamaStatus } from "./ollama";
@@ -93,7 +93,7 @@ app.get("/api/status", async (_req, res) => {
     spotifyConfigured: Boolean(config.spotifyClientId),
     redirectUri: config.spotifyRedirectUri,
     getSongBpmConfigured: Boolean(config.getSongBpmApiKey),
-    discogsConfigured: Boolean(config.discogsToken),
+    discogsConfigured: Boolean(discogsAuthorization()),
     claudeConfigured: config.hasAnthropicKey || fs.existsSync(path.join(process.env.HOME ?? "", ".config/anthropic")),
     ollama: await ollamaStatus(),
     playbackScopes: Boolean(user) && hasPlaybackScopes(),
