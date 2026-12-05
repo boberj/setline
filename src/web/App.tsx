@@ -1,0 +1,151 @@
+import { useCallback, useEffect, useState } from "react";
+import type { StatusView, TrackView } from "../shared/types";
+import { api } from "./api";
+import { Library } from "./components/Library";
+import { ScreenshotImport } from "./components/ScreenshotImport";
+import { SetPanel } from "./components/SetPanel";
+
+/**
+ * Top-level layout. Until Spotify is configured and you're logged in, it shows
+ * a setup checklist. After that: the Set builder (library on the left, current
+ * set on the right) and the Screenshot import tab.
+ *
+ * Data freshness: a `version` counter is bumped after anything changes data
+ * (sync, lookup, edits, imports); components re-fetch when it changes.
+ */
+export function App() {
+  const [status, setStatus] = useState<StatusView | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [tab, setTab] = useState<"build" | "screens">("build");
+  const [version, setVersion] = useState(0);
+  const bump = useCallback(() => setVersion((v) => v + 1), []);
+
+  const [library, setLibrary] = useState<TrackView[]>([]);
+  const [selected, setSelected] = useState<TrackView | null>(null);
+  const [inSet, setInSet] = useState<Set<string>>(new Set());
+  const [pendingAdd, setPendingAdd] = useState<TrackView | null>(null);
+
+  useEffect(() => {
+    api<StatusView>("/api/status")
+      .then(setStatus)
+      .catch(() => setError("Can't reach the local server. Is `npm run dev` running?"));
+  }, []);
+
+  useEffect(() => {
+    if (status?.loggedIn) api<TrackView[]>("/api/tracks").then(setLibrary).catch(() => undefined);
+  }, [status?.loggedIn, version]);
+
+  if (error) return <div className="setup">{error}</div>;
+  if (!status) return <div className="setup">Loading…</div>;
+  if (!status.spotifyConfigured || !status.loggedIn) return <Setup status={status} />;
+
+  return (
+    <div className="app">
+      <header className="topbar">
+        <h1>Setline</h1>
+        <nav>
+          <button className={tab === "build" ? "tab active" : "tab"} onClick={() => setTab("build")}>
+            Set builder
+          </button>
+          <button className={tab === "screens" ? "tab active" : "tab"} onClick={() => setTab("screens")}>
+            Screenshot import
+          </button>
+        </nav>
+        <div className="user">
+          {status.user?.name}{" "}
+          <button
+            className="link"
+            onClick={async () => {
+              await api("/auth/logout", { body: {} });
+              location.reload();
+            }}
+          >
+            Log out
+          </button>
+        </div>
+      </header>
+
+      {tab === "build" ? (
+        <main className="builder">
+          <Library
+            status={status}
+            version={version}
+            bump={bump}
+            reference={selected}
+            inSet={inSet}
+            onAdd={setPendingAdd}
+          />
+          <SetPanel
+            version={version}
+            library={library}
+            pendingAdd={pendingAdd}
+            onPendingHandled={() => setPendingAdd(null)}
+            onSelectionChange={setSelected}
+            onTrackIdsChange={setInSet}
+          />
+        </main>
+      ) : (
+        <main>
+          <ScreenshotImport status={status} bump={bump} />
+        </main>
+      )}
+
+      <footer className="muted">
+        BPM/key data: Spotify Mix-mode screenshots (read by Claude), your edits,{" "}
+        <a href="https://reccobeats.com" target="_blank" rel="noreferrer">
+          ReccoBeats
+        </a>
+        {status.getSongBpmConfigured && (
+          <>
+            {" "}
+            and{" "}
+            <a href="https://getsongbpm.com" target="_blank" rel="noreferrer">
+              GetSongBPM
+            </a>
+          </>
+        )}
+        . Source tags: S = screenshot, M = manual, R = ReccoBeats, G = GetSongBPM.
+      </footer>
+    </div>
+  );
+}
+
+/** First-run checklist and the login button. */
+function Setup({ status }: { status: StatusView }) {
+  const check = (ok: boolean) => <span className={ok ? "ok" : "todo"}>{ok ? "✓" : "○"}</span>;
+  return (
+    <div className="setup">
+      <h1>Setline</h1>
+      <p>A few one-time steps before you can start:</p>
+      <ol className="checklist">
+        <li>
+          {check(status.spotifyConfigured)} Create an app at{" "}
+          <a href="https://developer.spotify.com/dashboard" target="_blank" rel="noreferrer">
+            developer.spotify.com/dashboard
+          </a>{" "}
+          (tick <em>Web API</em>), add the redirect URI <code>{status.redirectUri}</code>, and put its Client ID in{" "}
+          <code>.env</code> as <code>SPOTIFY_CLIENT_ID</code>. Then restart the server.
+        </li>
+        <li>
+          {check(status.loggedIn)} Log in with Spotify.{" "}
+          {status.spotifyConfigured && (
+            <a className="button primary" href={`/auth/login?return=${encodeURIComponent(location.origin + "/")}`}>
+              Log in with Spotify
+            </a>
+          )}
+        </li>
+        <li>
+          {check(status.claudeConfigured)} <em>Optional:</em> for screenshot import, add <code>ANTHROPIC_API_KEY</code> to{" "}
+          <code>.env</code> or run <code>ant auth login</code>.
+        </li>
+        <li>
+          {check(status.getSongBpmConfigured)} <em>Optional:</em> for the GetSongBPM fallback, add <code>GETSONGBPM_API_KEY</code>.
+        </li>
+      </ol>
+      <p className="muted">
+        This page must be opened at <code>http://127.0.0.1</code>, not <code>localhost</code>: Spotify only accepts loopback IP
+        addresses for local apps.
+      </p>
+    </div>
+  );
+}

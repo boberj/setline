@@ -1,0 +1,290 @@
+import fs from "node:fs";
+import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { config } from "./config";
+import { SOURCE_PRIORITY, type AttrSource, type SourceValues, type TrackView } from "../shared/types";
+
+/**
+ * Local storage uses SQLite through Node's built-in `node:sqlite` module, so
+ * there is no native package to compile. The database is a single file at
+ * `data/dj.sqlite`; delete it to start over (you'll lose manual edits and sets).
+ */
+fs.mkdirSync(config.dataDir, { recursive: true });
+export const db = new DatabaseSync(path.join(config.dataDir, "dj.sqlite"));
+
+db.exec(`
+  PRAGMA journal_mode = WAL;
+  PRAGMA foreign_keys = ON;
+
+  -- Small key/value store: Spotify tokens, the logged-in user, PKCE login state.
+  CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+
+  -- One row per Spotify track we've seen (from any playlist, search or set).
+  CREATE TABLE IF NOT EXISTS tracks (
+    id TEXT PRIMARY KEY,
+    uri TEXT NOT NULL,
+    name TEXT NOT NULL,
+    artists TEXT NOT NULL,          -- JSON array of artist names
+    album TEXT NOT NULL DEFAULT '',
+    duration_ms INTEGER NOT NULL DEFAULT 0,
+    image_url TEXT,
+    isrc TEXT,
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+
+  -- BPM/key/energy, stored separately per source so that nothing is ever
+  -- overwritten: the effective value is picked at read time by priority.
+  CREATE TABLE IF NOT EXISTS track_attrs (
+    track_id TEXT NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
+    source TEXT NOT NULL,           -- screenshot | manual | reccobeats | getsongbpm
+    bpm REAL,
+    key TEXT,                       -- Camelot code, e.g. "8A"
+    energy REAL,                    -- 1..10
+    updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (track_id, source)
+  );
+
+  -- Remember lookups that found nothing, so we don't ask the same API again
+  -- on every run (they are retried when you tick "retry misses").
+  CREATE TABLE IF NOT EXISTS lookup_misses (
+    track_id TEXT NOT NULL,
+    source TEXT NOT NULL,
+    checked_at TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (track_id, source)
+  );
+
+  CREATE TABLE IF NOT EXISTS playlists (
+    id TEXT PRIMARY KEY,            -- Spotify playlist ID, or 'liked' for Liked Songs
+    name TEXT NOT NULL,
+    owner_id TEXT NOT NULL DEFAULT '',
+    owner_name TEXT NOT NULL DEFAULT '',
+    image_url TEXT,
+    track_count INTEGER NOT NULL DEFAULT 0,
+    snapshot_id TEXT,
+    readable INTEGER NOT NULL DEFAULT 1,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    synced_at TEXT
+  );
+
+  CREATE TABLE IF NOT EXISTS playlist_tracks (
+    playlist_id TEXT NOT NULL REFERENCES playlists(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL,
+    track_id TEXT NOT NULL REFERENCES tracks(id),
+    PRIMARY KEY (playlist_id, position)
+  );
+
+  -- DJ sets you build in the app. A set can be pushed to Spotify as a playlist.
+  CREATE TABLE IF NOT EXISTS sets (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    spotify_playlist_id TEXT,
+    pushed_at TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+
+  CREATE TABLE IF NOT EXISTS set_tracks (
+    set_id INTEGER NOT NULL REFERENCES sets(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL,
+    track_id TEXT NOT NULL REFERENCES tracks(id),
+    PRIMARY KEY (set_id, position)
+  );
+`);
+
+/** Run `fn` inside a transaction: either every write lands, or none do. */
+export function tx<T>(fn: () => T): T {
+  db.exec("BEGIN");
+  try {
+    const result = fn();
+    db.exec("COMMIT");
+    return result;
+  } catch (err) {
+    db.exec("ROLLBACK");
+    throw err;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Key/value helpers
+// ---------------------------------------------------------------------------
+
+export function kvGet<T>(key: string): T | null {
+  const row = db.prepare("SELECT value FROM kv WHERE key = ?").get(key) as { value: string } | undefined;
+  return row ? (JSON.parse(row.value) as T) : null;
+}
+
+export function kvSet(key: string, value: unknown): void {
+  db.prepare("INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(
+    key,
+    JSON.stringify(value),
+  );
+}
+
+export function kvDelete(key: string): void {
+  db.prepare("DELETE FROM kv WHERE key = ?").run(key);
+}
+
+// ---------------------------------------------------------------------------
+// Tracks
+// ---------------------------------------------------------------------------
+
+export interface TrackRecord {
+  id: string;
+  uri: string;
+  name: string;
+  artists: string[];
+  album: string;
+  durationMs: number;
+  imageUrl: string | null;
+  isrc: string | null;
+}
+
+const upsertTrackStmt = db.prepare(`
+  INSERT INTO tracks (id, uri, name, artists, album, duration_ms, image_url, isrc, updated_at)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
+  ON CONFLICT(id) DO UPDATE SET
+    uri = excluded.uri, name = excluded.name, artists = excluded.artists, album = excluded.album,
+    duration_ms = excluded.duration_ms, image_url = excluded.image_url,
+    isrc = COALESCE(excluded.isrc, tracks.isrc), updated_at = excluded.updated_at
+`);
+
+export function upsertTrack(t: TrackRecord): void {
+  upsertTrackStmt.run(t.id, t.uri, t.name, JSON.stringify(t.artists), t.album, t.durationMs, t.imageUrl, t.isrc);
+}
+
+/**
+ * Save (or clear) one source's values for a track. Passing all-null values
+ * deletes the row, which is how "clear my manual override" works.
+ */
+export function setTrackAttrs(trackId: string, source: AttrSource, values: SourceValues): void {
+  if (values.bpm == null && values.key == null && values.energy == null) {
+    db.prepare("DELETE FROM track_attrs WHERE track_id = ? AND source = ?").run(trackId, source);
+    return;
+  }
+  db.prepare(
+    `INSERT INTO track_attrs (track_id, source, bpm, key, energy, updated_at) VALUES (?, ?, ?, ?, ?, datetime('now'))
+     ON CONFLICT(track_id, source) DO UPDATE SET bpm = excluded.bpm, key = excluded.key,
+       energy = excluded.energy, updated_at = excluded.updated_at`,
+  ).run(trackId, source, values.bpm, values.key, values.energy);
+  db.prepare("DELETE FROM lookup_misses WHERE track_id = ? AND source = ?").run(trackId, source);
+}
+
+interface TrackRow {
+  id: string;
+  uri: string;
+  name: string;
+  artists: string;
+  album: string;
+  duration_ms: number;
+  image_url: string | null;
+  isrc: string | null;
+}
+
+interface AttrRow {
+  track_id: string;
+  source: AttrSource;
+  bpm: number | null;
+  key: string | null;
+  energy: number | null;
+}
+
+/**
+ * Pick the effective value of one field: the first source in SOURCE_PRIORITY
+ * that has a value wins.
+ */
+function pick<K extends keyof SourceValues>(
+  bySource: Partial<Record<AttrSource, SourceValues>>,
+  field: K,
+): { value: SourceValues[K]; source: AttrSource | null } {
+  for (const source of SOURCE_PRIORITY) {
+    const v = bySource[source]?.[field];
+    if (v != null) return { value: v, source };
+  }
+  return { value: null as SourceValues[K], source: null };
+}
+
+/** Do the sources disagree enough that the DJ should take a look? */
+function hasConflict(bySource: Partial<Record<AttrSource, SourceValues>>): boolean {
+  const vals = Object.values(bySource);
+  const keys = new Set(vals.map((v) => v.key).filter(Boolean));
+  if (keys.size > 1) return true;
+  const bpms = vals.map((v) => v.bpm).filter((b): b is number => b != null);
+  return bpms.some((a) => bpms.some((b) => Math.abs(a - b) / a > 0.02));
+}
+
+/**
+ * Build the TrackView objects the UI uses, preserving the order of `ids`.
+ * Unknown IDs are skipped. Works in chunks to stay under SQLite's limit on the
+ * number of `?` parameters in one statement.
+ */
+export function getTrackViews(ids: string[]): TrackView[] {
+  const unique = [...new Set(ids)];
+  const rows = new Map<string, TrackRow>();
+  const attrs = new Map<string, AttrRow[]>();
+  for (let i = 0; i < unique.length; i += 500) {
+    const chunk = unique.slice(i, i + 500);
+    const marks = chunk.map(() => "?").join(",");
+    for (const r of db.prepare(`SELECT * FROM tracks WHERE id IN (${marks})`).all(...chunk) as unknown as TrackRow[]) {
+      rows.set(r.id, r);
+    }
+    for (const a of db
+      .prepare(`SELECT track_id, source, bpm, key, energy FROM track_attrs WHERE track_id IN (${marks})`)
+      .all(...chunk) as unknown as AttrRow[]) {
+      const list = attrs.get(a.track_id) ?? [];
+      list.push(a);
+      attrs.set(a.track_id, list);
+    }
+  }
+
+  const views: TrackView[] = [];
+  for (const id of ids) {
+    const r = rows.get(id);
+    if (!r) continue;
+    const bySource: Partial<Record<AttrSource, SourceValues>> = {};
+    for (const a of attrs.get(id) ?? []) bySource[a.source] = { bpm: a.bpm, key: a.key, energy: a.energy };
+    const bpm = pick(bySource, "bpm");
+    const key = pick(bySource, "key");
+    const energy = pick(bySource, "energy");
+    views.push({
+      id: r.id,
+      uri: r.uri,
+      name: r.name,
+      artists: JSON.parse(r.artists) as string[],
+      album: r.album,
+      durationMs: r.duration_ms,
+      imageUrl: r.image_url,
+      isrc: r.isrc,
+      bpm: bpm.value,
+      key: key.value,
+      energy: energy.value,
+      bpmSource: bpm.source,
+      keySource: key.source,
+      energySource: energy.source,
+      bySource,
+      conflict: hasConflict(bySource),
+    });
+  }
+  return views;
+}
+
+/** Track IDs of a playlist in playlist order. */
+export function playlistTrackIds(playlistId: string): string[] {
+  return (
+    db.prepare("SELECT track_id FROM playlist_tracks WHERE playlist_id = ? ORDER BY position").all(playlistId) as {
+      track_id: string;
+    }[]
+  ).map((r) => r.track_id);
+}
+
+/** Every track in any synced playlist, most recently synced playlists first. */
+export function libraryTrackIds(): string[] {
+  return (
+    db
+      .prepare(
+        `SELECT pt.track_id FROM playlist_tracks pt JOIN playlists p ON p.id = pt.playlist_id
+         GROUP BY pt.track_id ORDER BY MIN(p.sort_order), MIN(pt.position)`,
+      )
+      .all() as { track_id: string }[]
+  ).map((r) => r.track_id);
+}

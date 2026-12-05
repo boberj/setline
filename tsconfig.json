@@ -1,0 +1,20 @@
+{
+  // One config covers server, browser and shared code. The server runs through
+  // `tsx` and the browser bundle through Vite, so TypeScript only type-checks
+  // (noEmit) and never writes JavaScript itself.
+  "compilerOptions": {
+    "target": "ES2023",
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "jsx": "react-jsx",
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "types": ["node"],
+    "isolatedModules": true,
+    "verbatimModuleSyntax": true,
+    "noUncheckedIndexedAccess": true
+  },
+  "include": ["src", "test", "vite.config.ts"]
+}

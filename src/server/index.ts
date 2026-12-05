@@ -1,0 +1,279 @@
+import fs from "node:fs";
+import path from "node:path";
+import express, { type NextFunction, type Request, type Response } from "express";
+import { z } from "zod";
+import { parseKey } from "../shared/music";
+import type { PlaylistView, StatusView } from "../shared/types";
+import { config } from "./config";
+import { db, getTrackViews, libraryTrackIds, playlistTrackIds, setTrackAttrs } from "./db";
+import { lookupProgress, startLookup } from "./lookup";
+import { extractFromScreenshots } from "./screenshots";
+import { createSet, deleteSet, getSet, listSets, pushSet, updateSet } from "./sets";
+import {
+  buildLoginUrl,
+  currentUser,
+  handleCallback,
+  logout,
+  refreshPlaylists,
+  searchTracks,
+  SpotifyError,
+  syncPlaylist,
+} from "./spotify";
+
+/**
+ * The local HTTP server. It listens on 127.0.0.1 only, so nothing on your
+ * network can reach it, and exposes:
+ *   /auth/*  Spotify login (PKCE) and logout
+ *   /api/*   JSON endpoints used by the React UI
+ * In production mode it also serves the built UI from dist/web.
+ */
+const app = express();
+app.use(express.json({ limit: "60mb" })); // screenshots are sent as base64 JSON
+
+/** Small helper: 400 with a readable message when a request body is malformed. */
+function parse<T>(schema: z.ZodType<T>, value: unknown): T {
+  const result = schema.safeParse(value);
+  if (!result.success) {
+    const err = new Error(result.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; "));
+    (err as Error & { status?: number }).status = 400;
+    throw err;
+  }
+  return result.data;
+}
+
+// ---------------------------------------------------------------------------
+// Auth
+// ---------------------------------------------------------------------------
+
+app.get("/auth/login", (req, res) => {
+  // Return to wherever the UI is served from (5173 in dev, 8888 in production),
+  // but only to a loopback address, so this can't be abused as an open redirect.
+  const requested = String(req.query.return ?? "");
+  const returnTo = /^http:\/\/(127\.0\.0\.1|\[::1\]):\d+\/?$/.test(requested) ? requested : "/";
+  res.redirect(buildLoginUrl(returnTo));
+});
+
+app.get("/auth/callback", async (req, res) => {
+  if (req.query.error) {
+    res.status(400).send(`Spotify login was cancelled or failed: ${String(req.query.error)}. <a href="/">Back</a>`);
+    return;
+  }
+  const returnTo = await handleCallback(String(req.query.code ?? ""), String(req.query.state ?? ""));
+  // Fetch the playlist list right away so the UI isn't empty after login.
+  await refreshPlaylists().catch(() => undefined);
+  res.redirect(returnTo);
+});
+
+app.post("/auth/logout", (_req, res) => {
+  logout();
+  res.json({ ok: true });
+});
+
+app.get("/api/status", (_req, res) => {
+  const user = currentUser();
+  const status: StatusView = {
+    loggedIn: Boolean(user),
+    user,
+    spotifyConfigured: Boolean(config.spotifyClientId),
+    redirectUri: config.spotifyRedirectUri,
+    getSongBpmConfigured: Boolean(config.getSongBpmApiKey),
+    claudeConfigured: config.hasAnthropicKey || fs.existsSync(path.join(process.env.HOME ?? "", ".config/anthropic")),
+  };
+  res.json(status);
+});
+
+// ---------------------------------------------------------------------------
+// Playlists & tracks
+// ---------------------------------------------------------------------------
+
+function playlistViews(): PlaylistView[] {
+  const rows = db
+    .prepare(
+      `SELECT p.*,
+         (SELECT COUNT(*) FROM playlist_tracks pt WHERE pt.playlist_id = p.id) AS synced_count,
+         (SELECT COUNT(*) FROM playlist_tracks pt WHERE pt.playlist_id = p.id AND
+            EXISTS (SELECT 1 FROM track_attrs a WHERE a.track_id = pt.track_id AND a.bpm IS NOT NULL) AND
+            EXISTS (SELECT 1 FROM track_attrs a WHERE a.track_id = pt.track_id AND a.key IS NOT NULL)) AS analyzed_count
+       FROM playlists p ORDER BY p.sort_order, p.name`,
+    )
+    .all() as unknown as {
+    id: string;
+    name: string;
+    owner_name: string;
+    image_url: string | null;
+    track_count: number;
+    readable: number;
+    synced_at: string | null;
+    synced_count: number;
+    analyzed_count: number;
+  }[];
+  return rows.map((r) => ({
+    id: r.id,
+    name: r.name,
+    ownerName: r.owner_name,
+    imageUrl: r.image_url,
+    trackCount: r.track_count,
+    readable: Boolean(r.readable),
+    syncedCount: r.synced_at ? r.synced_count : null,
+    syncedAt: r.synced_at,
+    analyzedCount: r.analyzed_count,
+  }));
+}
+
+app.get("/api/playlists", (_req, res) => {
+  res.json(playlistViews());
+});
+
+app.post("/api/playlists/refresh", async (_req, res) => {
+  await refreshPlaylists();
+  res.json(playlistViews());
+});
+
+app.post("/api/playlists/:id/sync", async (req, res) => {
+  const count = await syncPlaylist(req.params.id);
+  res.json({ count });
+});
+
+/** Tracks of one playlist (?playlist=ID), or the whole synced library. */
+app.get("/api/tracks", (req, res) => {
+  const playlist = typeof req.query.playlist === "string" ? req.query.playlist : "";
+  res.json(getTrackViews(playlist ? playlistTrackIds(playlist) : libraryTrackIds()));
+});
+
+app.get("/api/search", async (req, res) => {
+  const q = String(req.query.q ?? "").trim();
+  if (!q) {
+    res.json([]);
+    return;
+  }
+  res.json(getTrackViews(await searchTracks(q)));
+});
+
+/** Manual override of BPM/key/energy. Send null to clear a field. */
+app.put("/api/tracks/:id/attrs", (req, res) => {
+  const body = parse(
+    z.object({
+      bpm: z.number().positive().max(400).nullable(),
+      key: z.string().nullable(),
+      energy: z.number().min(1).max(10).nullable(),
+    }),
+    req.body,
+  );
+  const key = body.key ? parseKey(body.key) : null;
+  if (body.key && !key) {
+    res.status(400).json({ error: `Couldn't understand key "${body.key}". Try e.g. 8A, Am or F# minor.` });
+    return;
+  }
+  setTrackAttrs(req.params.id, "manual", { bpm: body.bpm, key, energy: body.energy });
+  res.json(getTrackViews([req.params.id])[0] ?? null);
+});
+
+// ---------------------------------------------------------------------------
+// BPM/key lookup (ReccoBeats → GetSongBPM)
+// ---------------------------------------------------------------------------
+
+app.post("/api/lookup", (req, res) => {
+  const body = parse(
+    z.object({ playlistId: z.string().optional(), trackIds: z.array(z.string()).optional(), retryMisses: z.boolean().default(false) }),
+    req.body,
+  );
+  const ids = body.trackIds ?? (body.playlistId ? playlistTrackIds(body.playlistId) : libraryTrackIds());
+  startLookup(ids, body.retryMisses);
+  res.json(lookupProgress());
+});
+
+app.get("/api/lookup/status", (_req, res) => {
+  res.json(lookupProgress());
+});
+
+// ---------------------------------------------------------------------------
+// Mix-mode screenshots
+// ---------------------------------------------------------------------------
+
+app.post("/api/screenshots/extract", async (req, res) => {
+  const body = parse(
+    z.object({
+      playlistId: z.string().nullable(),
+      images: z
+        .array(z.object({ mediaType: z.enum(["image/png", "image/jpeg", "image/webp", "image/gif"]), data: z.string() }))
+        .min(1)
+        .max(10),
+    }),
+    req.body,
+  );
+  const candidates = getTrackViews(body.playlistId ? playlistTrackIds(body.playlistId) : []);
+  res.json(await extractFromScreenshots(body.images, candidates));
+});
+
+app.post("/api/screenshots/apply", (req, res) => {
+  const body = parse(
+    z.object({
+      rows: z.array(z.object({ trackId: z.string(), bpm: z.number().positive().nullable(), key: z.string().nullable() })),
+    }),
+    req.body,
+  );
+  for (const r of body.rows) {
+    setTrackAttrs(r.trackId, "screenshot", { bpm: r.bpm, key: parseKey(r.key), energy: null });
+  }
+  res.json({ saved: body.rows.length });
+});
+
+// ---------------------------------------------------------------------------
+// Sets
+// ---------------------------------------------------------------------------
+
+app.get("/api/sets", (_req, res) => {
+  res.json(listSets());
+});
+
+app.post("/api/sets", (req, res) => {
+  const body = parse(z.object({ name: z.string().min(1), trackIds: z.array(z.string()).optional() }), req.body);
+  res.json(createSet(body.name, body.trackIds));
+});
+
+app.get("/api/sets/:id", (req, res) => {
+  const set = getSet(Number(req.params.id));
+  if (!set) res.status(404).json({ error: "Set not found" });
+  else res.json(set);
+});
+
+app.put("/api/sets/:id", (req, res) => {
+  const body = parse(
+    z.object({ name: z.string().min(1).optional(), description: z.string().optional(), trackIds: z.array(z.string()).optional() }),
+    req.body,
+  );
+  const set = updateSet(Number(req.params.id), body);
+  if (!set) res.status(404).json({ error: "Set not found" });
+  else res.json(set);
+});
+
+app.delete("/api/sets/:id", (req, res) => {
+  deleteSet(Number(req.params.id));
+  res.json({ ok: true });
+});
+
+app.post("/api/sets/:id/push", async (req, res) => {
+  res.json(await pushSet(Number(req.params.id)));
+});
+
+// ---------------------------------------------------------------------------
+// Static UI (production) and error handling
+// ---------------------------------------------------------------------------
+
+if (config.isProduction && fs.existsSync(config.webDistDir)) {
+  app.use(express.static(config.webDistDir));
+  app.get(/^\/(?!api|auth).*/, (_req, res) => res.sendFile(path.join(config.webDistDir, "index.html")));
+}
+
+// Express 5 forwards errors thrown in async handlers here automatically.
+app.use((err: Error & { status?: number }, _req: Request, res: Response, _next: NextFunction) => {
+  const status = err instanceof SpotifyError ? err.status : (err.status ?? 500);
+  if (status >= 500) console.error(err);
+  res.status(status).json({ error: err.message });
+});
+
+app.listen(config.port, "127.0.0.1", () => {
+  const url = config.isProduction ? `http://127.0.0.1:${config.port}` : "http://127.0.0.1:5173";
+  console.log(`Setline server on http://127.0.0.1:${config.port}. Open ${url} in your browser.`);
+  if (!config.spotifyClientId) console.warn("⚠  SPOTIFY_CLIENT_ID is missing: copy .env.example to .env and fill it in.");
+});

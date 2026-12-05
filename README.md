@@ -1,0 +1,207 @@
+# Setline
+
+*Plan the line of your set.*
+
+A local web app for building DJ sets from your Spotify playlists. It shows the
+BPM, musical key (in Camelot notation) and energy of every track. It also rates
+how well each track mixes into the next, suggests what to play next, and saves
+finished sets back to Spotify as playlists.
+
+It runs entirely on your computer. A small TypeScript server talks to Spotify
+and stores everything in a local SQLite file, and you use the app in your
+browser at `http://127.0.0.1:5173`.
+
+## Why BPM and key need special handling
+
+Spotify stopped giving new apps BPM, key and energy data in November 2024. Its
+`audio-features` endpoint was closed and has not been replaced. The app
+therefore gathers these values from four sources and keeps each source's
+values separately. When sources disagree, the first one in this order wins:
+
+| Priority | Source | Tag | How it gets the data |
+|---|---|---|---|
+| 1 | **Mix-mode screenshots** | S | Spotify's Mix mode shows BPM and key while you edit transitions. You screenshot it, and Claude (Anthropic's AI model) reads the values. You review every row before saving. |
+| 2 | **Manual edits** | M | Click any BPM, key or energy cell in the library and type a value. |
+| 3 | **ReccoBeats** | R | A free service with no key needed, looked up by exact Spotify track ID. It also provides energy. |
+| 4 | **GetSongBPM** | G | An optional free service, looked up by artist and title. It is only used for tracks still missing data. |
+
+Hover over a value to see what every source says. A ⚠ next to a title means the
+sources disagree, for example one says 124 BPM and another says 62 (half-time).
+
+## Features
+
+- **Library:** browse one playlist, Liked Songs, everything you've synced, or a
+  Spotify search. Filter by text, BPM range (optionally counting half and double
+  time), "mixes with" a key or the selected set track, energy range, or missing
+  data. Sort by any column.
+- **Set builder:** add tracks with **+** or a double-click, then drag them to
+  reorder. Between every pair of tracks the app shows a verdict:
+  - **Smooth:** same key, or a neighbour on the Camelot wheel, at a similar tempo.
+  - **Workable:** an energy-boost key change, a diagonal move, or a bigger tempo jump.
+  - **Rough:** the keys clash, or the tempo change is too big.
+
+  Energy and BPM curves chart the shape of the set.
+- **Suggest next:** click a track in the set to see library tracks that follow
+  it well. You can steer the ranking with an energy plan: build up, hold
+  steady, or cool down.
+- **Harmonic sort:** keeps your opening track and reorders the rest for the
+  smoothest flow. It can be undone.
+- **Push to Spotify:** saves the set as a private playlist, or updates the one
+  pushed earlier. Open it in Spotify, turn on Mix, and fine-tune the
+  transitions there.
+
+## Requirements
+
+- **Node.js 22.13 or newer.** The app uses Node's built-in SQLite module, so no
+  native packages need compiling. Check your version with `node --version`.
+- **A Spotify Premium account.** Since February 2026 Spotify requires the owner
+  of a developer app to have Premium.
+- *Optional:* an Anthropic account for screenshot import, and a GetSongBPM API
+  key.
+
+## Setup
+
+### 1. Create a Spotify app
+
+1. Go to <https://developer.spotify.com/dashboard> and log in.
+2. Click **Create app**. Any name and description will do.
+3. Under **Redirect URIs**, add exactly:
+
+   ```
+   http://127.0.0.1:8888/auth/callback
+   ```
+
+   Spotify does not accept `localhost`, so use `127.0.0.1` everywhere.
+4. Under **Which API/SDKs are you planning to use?**, tick **Web API**, then save.
+5. Open the app's **Settings** and copy the **Client ID**. You don't need the
+   client secret: the app logs in with the PKCE flow, which works without one.
+
+### 2. Configure and install
+
+Copy the example settings file:
+
+```bash
+cp .env.example .env
+```
+
+Open `.env` and paste your Client ID after `SPOTIFY_CLIENT_ID=`. Then install
+the dependencies:
+
+```bash
+npm install
+```
+
+### 3. Optional: screenshot import (Claude)
+
+Choose one of these two ways to give the app access to Claude:
+
+- Run the following command once. It opens a browser sign-in, and the app
+  picks up the stored login automatically, with no key to copy:
+
+  ```bash
+  ant auth login
+  ```
+
+- Or create an API key at <https://platform.claude.com> and put it in `.env` as
+  `ANTHROPIC_API_KEY=`.
+
+Each screenshot costs roughly one or two US cents. The app uses the
+`claude-opus-5-5` model with automatic server-side fallback. If the model ever
+declines a request, the API retries it on a fallback model.
+
+If you also use Claude Code: when it warns that its own `/login` is expiring or
+has ended, run `/login` again before carrying on. Otherwise Claude Code can
+switch to the `ant auth login` credentials without asking, and its usage is
+then billed to that Console account.
+
+### 4. Optional: GetSongBPM fallback
+
+Register for a free key at <https://getsongbpm.com/api> and put it in `.env` as
+`GETSONGBPM_API_KEY=`. Their terms ask for a visible link back to them; the
+app's footer shows one whenever the key is set.
+
+### 5. Run it
+
+```bash
+npm run dev
+```
+
+Open <http://127.0.0.1:5173> and click **Log in with Spotify**.
+
+To run a single optimized server instead, on port 8888, build once and then
+start it:
+
+```bash
+npm run build
+```
+
+```bash
+npm start
+```
+
+In that mode, open <http://127.0.0.1:8888>.
+
+## Typical workflow
+
+1. **Set builder → playlist menu:** pick a playlist and press **⇣ Sync tracks**.
+2. Press **♫ Find BPM/key** to fill in data from ReccoBeats, then GetSongBPM.
+3. For tracks still missing data, or to use Spotify's own analysis: open the
+   playlist in Spotify, turn on **Mix**, and screenshot the transition editor.
+   Then go to **Screenshot import**, pick the same playlist, and paste or drop
+   the screenshots. Review the rows and save.
+4. Build the set. Add tracks, drag them into order, use **Suggest next** and
+   **Harmonic sort**, and watch the transition verdicts and curves.
+5. Press **⇡ Push to Spotify**, then open the playlist in Spotify and mix.
+
+## Limits that come from Spotify, not the app
+
+- **Development Mode reads only your own playlists.** For playlists you only
+  follow, including Spotify's editorial and algorithmic ones, the app gets the
+  name but not the tracks. These are listed as "not readable". Workaround: in
+  Spotify, select all the tracks and add them to a new playlist of your own.
+- **Search returns at most 10 results** per query in Development Mode.
+- **Development Mode quotas are per developer account**, shared across all your
+  apps. Large syncs can hit them; the app waits when Spotify says so, or tells
+  you to try later.
+- Spotify's audio can't be loaded into DJ software. This app plans sets; you
+  play them in Spotify, with Mix mode for transitions.
+
+## Project layout
+
+```
+src/shared/music.ts       Camelot parsing, key/BPM compatibility, suggestions, harmonic sort
+src/shared/types.ts       JSON shapes shared by server and browser
+src/server/index.ts       Express routes (/auth/*, /api/*)
+src/server/spotify.ts     PKCE login, token refresh, playlist sync, push to Spotify
+src/server/lookup.ts      ReccoBeats + GetSongBPM background lookup
+src/server/screenshots.ts Claude vision extraction of BPM/key from screenshots
+src/server/db.ts          SQLite schema and the source-priority logic
+src/server/sets.ts        Set storage and pushing
+src/web/                  React UI (Library, SetPanel, ScreenshotImport, CurveChart)
+test/music.test.ts        Unit tests for the music logic
+```
+
+Your data lives in `data/dj.sqlite`. Back it up to keep your manual edits and
+sets. Delete it to start over.
+
+Other useful commands:
+
+```bash
+npm test
+```
+
+```bash
+npm run typecheck
+```
+
+## Troubleshooting
+
+- **"INVALID_CLIENT: Invalid redirect URI".** The redirect URI in the Spotify
+  dashboard must match `SPOTIFY_REDIRECT_URI` in `.env` exactly, including the
+  `http://`, the port and the path.
+- **The login works but nothing loads.** Open the app at `127.0.0.1`, not
+  `localhost`.
+- **"Active premium subscription required for the owner of the app".** The
+  Spotify account that created the developer app needs Premium.
+- **An `ExperimentalWarning: SQLite` line at startup** is harmless. Node marks
+  its built-in SQLite module as experimental.
