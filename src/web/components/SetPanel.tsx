@@ -12,6 +12,7 @@ import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, v
 import { CSS } from "@dnd-kit/utilities";
 import { formatDuration, harmonicSort, suggestNext, transition, type EnergyDirection } from "../../shared/music";
 import type { SetDetail, SetSummary, TrackView } from "../../shared/types";
+import type { AddRequest } from "../addRequest";
 import { api } from "../api";
 import { artistLine, EnergyMeter, KeyBadge, TransitionInfo } from "./bits";
 import { CurveChart } from "./CurveChart";
@@ -48,8 +49,8 @@ export function SetPanel({
   version: number;
   /** All synced tracks: the pool for suggestions. */
   library: TrackView[];
-  /** A track the library asked to add (handled here, then cleared). */
-  pendingAdd: TrackView | null;
+  /** Tracks the library asked to add (handled here, then cleared). */
+  pendingAdd: AddRequest | null;
   onPendingHandled: () => void;
   onSelectionChange: (track: TrackView | null) => void;
   onTrackIdsChange: (ids: Set<string>) => void;
@@ -127,16 +128,38 @@ export function SetPanel({
     return d;
   };
 
-  /** Insert a track after the selected one (or at the end). */
-  const insert = async (track: TrackView) => {
+  /**
+   * Insert tracks after the selected set track (or at the end), keeping their
+   * order. Bulk adds skip tracks already in the set. With no set yet, a new
+   * one is created (named after the playlist when a whole playlist is added).
+   */
+  const insert = async ({ tracks, skipExisting, setName }: AddRequest) => {
+    const present = new Set(skipExisting ? entries.map((e) => e.track.id) : []);
+    const toAdd = tracks.filter((t) => {
+      if (present.has(t.id)) return false;
+      if (skipExisting) present.add(t.id); // also drops repeats within the request
+      return true;
+    });
+    const skipped = tracks.length - toAdd.length;
+    if (!toAdd.length) {
+      setMessage(tracks.length === 1 ? "That track is already in the set." : `All ${tracks.length} tracks are already in the set.`);
+      return;
+    }
+    const summary =
+      tracks.length > 1
+        ? `Added ${toAdd.length} track${toAdd.length === 1 ? "" : "s"}${skipped ? ` (${skipped} already in the set were skipped)` : ""}.`
+        : null;
     if (setId == null) {
-      await createSet("New set", [track.id]);
+      await createSet(setName ?? "New set", toAdd.map((t) => t.id));
+      setMessage(summary);
       return;
     }
     const at = selectedEntry ? entries.indexOf(selectedEntry) + 1 : entries.length;
-    const entry = { uid: `e${++uidCounter}`, track };
-    const next = [...entries.slice(0, at), entry, ...entries.slice(at)];
-    setSelected(entry.uid);
+    const added = toAdd.map((track) => ({ uid: `e${++uidCounter}`, track }));
+    const next = [...entries.slice(0, at), ...added, ...entries.slice(at)];
+    // Select the last added track, so the next add continues after it.
+    setSelected(added.at(-1)!.uid);
+    setMessage(summary);
     await save(next);
   };
 
@@ -335,7 +358,7 @@ export function SetPanel({
                 <ul>
                   {suggestions.map(({ track, transition: t }) => (
                     <li key={track.id}>
-                      <button className="add" onClick={() => void insert(track)} title="Insert after the selected track">
+                      <button className="add" onClick={() => void insert({ tracks: [track], skipExisting: false })} title="Insert after the selected track">
                         +
                       </button>
                       <span className="sugg-title">

@@ -34,8 +34,17 @@ sources disagree, for example one says 124 BPM and another says 62 (half-time).
   Spotify search. Filter by text, BPM range (optionally counting half and double
   time), "mixes with" a key or the selected set track, energy range, or missing
   data. Sort by any column.
+- **Selecting several tracks:** the library uses the usual Windows-style
+  selection. Click selects one track, Ctrl+click (Cmd on a Mac) adds or removes
+  one, Shift+click selects a range, and Ctrl+A selects everything. With the
+  keyboard: arrow keys move, Shift+arrows extend the selection, Ctrl+Space
+  toggles, Home/End and Page Up/Down jump, and Esc clears. **Enter** or
+  **+ Add N to set** adds the selection in the order shown.
+  **+ Add whole playlist to set** adds every track of the current playlist in
+  playlist order. If no set exists yet, it creates one named after the
+  playlist. Both bulk adds skip tracks that are already in the set.
 - **Set builder:** add tracks with **+** or a double-click, then drag them to
-  reorder. Between every pair of tracks the app shows a verdict:
+  reorder. New tracks go in after the selected set track. Between every pair of tracks the app shows a verdict:
   - **Smooth:** same key, or a neighbour on the Camelot wheel, at a similar tempo.
   - **Workable:** an energy-boost key change, a diagonal move, or a bigger tempo jump.
   - **Rough:** the keys clash, or the tempo change is too big.

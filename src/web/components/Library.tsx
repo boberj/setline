@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { bpmInRange, formatDuration, keyRelation, splitCamelot, type MixAttrs } from "../../shared/music";
 import type { LookupProgress, PlaylistView, StatusView, TrackView } from "../../shared/types";
+import type { AddRequest } from "../addRequest";
 import { api } from "../api";
+import { useListSelection } from "../useListSelection";
 import { saveManualField } from "../trackEdit";
 import { artistLine, EditableCell, EnergyMeter, KeyBadge, SourceTag, sourcesTooltip } from "./bits";
 
@@ -30,7 +32,7 @@ export function Library({
   reference: (MixAttrs & { name: string }) | null;
   /** IDs of tracks already in the current set (shown dimmed, optionally hidden). */
   inSet: Set<string>;
-  onAdd: (track: TrackView) => void;
+  onAdd: (request: AddRequest) => void;
 }) {
   const [playlists, setPlaylists] = useState<PlaylistView[]>([]);
   const [source, setSource] = useState<string>("all");
@@ -162,6 +164,42 @@ export function Library({
       </button>
     </th>
   );
+
+  // Multi-selection (click, Shift/Ctrl+click, keyboard): see useListSelection.
+  const visibleIds = useMemo(() => visible.map((t) => t.id), [visible]);
+  const sel = useListSelection(visibleIds, source);
+  const selectedTracks = useMemo(() => {
+    const byId = new Map(visible.map((t) => [t.id, t]));
+    return sel.selectedInOrder.map((id) => byId.get(id)!);
+  }, [sel.selectedInOrder, visible]);
+
+  const addOne = (t: TrackView) => onAdd({ tracks: [t], skipExisting: false });
+  const addSelected = () => {
+    if (selectedTracks.length) onAdd({ tracks: selectedTracks, skipExisting: true });
+  };
+  /** The whole playlist in its own order, ignoring filters and sorting. */
+  const addWholePlaylist = () => {
+    if (!playlist || !tracks.length) return;
+    if (tracks.length > 100 && !confirm(`Add all ${tracks.length} tracks of "${playlist.name}" to the set?`)) return;
+    onAdd({ tracks, skipExisting: true, setName: playlist.name });
+  };
+
+  const onTableKeyDown = (e: React.KeyboardEvent) => {
+    // Keys typed into an inline BPM/key/energy editor belong to that editor.
+    if (e.target !== e.currentTarget) return;
+    if (e.key === "Enter" && selectedTracks.length) {
+      e.preventDefault();
+      addSelected();
+      return;
+    }
+    sel.onKeyDown(e);
+  };
+
+  const onRowClick = (e: React.MouseEvent, id: string) => {
+    // Clicks on the + button or an editable cell do their own thing.
+    if ((e.target as HTMLElement).closest("button, input, select, a")) return;
+    sel.onItemClick(e, id);
+  };
 
   const updateTrack = (updated: TrackView) => setTracks((ts) => ts.map((t) => (t.id === updated.id ? updated : t)));
 
@@ -308,8 +346,37 @@ export function Library({
         </div>
       )}
 
-      <div className="table-wrap">
-        <table className="tracks">
+      <div className="selection-bar" aria-live="polite">
+        {selectedTracks.length > 0 ? (
+          <>
+            <strong>{selectedTracks.length} selected</strong>
+            <button className="primary small" onClick={addSelected} title="Add the selected tracks to the set (Enter)">
+              + Add {selectedTracks.length} to set
+            </button>
+            <button className="link" onClick={sel.clear}>
+              Clear
+            </button>
+          </>
+        ) : (
+          <span className="muted">
+            Click, Shift+click or Ctrl+click to select tracks · Ctrl+A selects all · Enter adds them to the set
+          </span>
+        )}
+        {playlist && playlist.syncedCount != null && tracks.length > 0 && (
+          <button className="small push-right" onClick={addWholePlaylist} title="Add every track of this playlist, in playlist order">
+            + Add whole playlist to set
+          </button>
+        )}
+      </div>
+
+      <div
+        className="table-wrap"
+        ref={sel.listRef}
+        tabIndex={0}
+        onKeyDown={onTableKeyDown}
+        aria-label="Tracks. Use the arrow keys to move, Shift or Ctrl to select several, Enter to add to the set."
+      >
+        <table className="tracks" aria-multiselectable="true">
           <thead>
             <tr>
               <th aria-label="Add" />
@@ -323,9 +390,21 @@ export function Library({
           </thead>
           <tbody>
             {visible.map((t) => (
-              <tr key={t.id} className={inSet.has(t.id) ? "in-set" : ""} onDoubleClick={() => onAdd(t)}>
+              <tr
+                key={t.id}
+                id={`row-${t.id}`}
+                className={[inSet.has(t.id) && "in-set", sel.selected.has(t.id) && "selected", sel.cursor === t.id && "cursor"]
+                  .filter(Boolean)
+                  .join(" ")}
+                aria-selected={sel.selected.has(t.id)}
+                onMouseDown={sel.onItemMouseDown}
+                onClick={(e) => onRowClick(e, t.id)}
+                onDoubleClick={(e) => {
+                  if (!(e.target as HTMLElement).closest("button, input")) addOne(t);
+                }}
+              >
                 <td>
-                  <button className="add" onClick={() => onAdd(t)} title="Add to set (or double-click the row)">
+                  <button className="add" onClick={() => addOne(t)} title="Add to set (or double-click the row)">
                     +
                   </button>
                 </td>

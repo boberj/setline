@@ -182,3 +182,16 @@ button.remove:hover { color: #ff8a8a; }
 .energy-peak .energy-cells .on, .energy-peak .swatch { background: var(--energy-peak); }
 .energy-legend { margin-left: 10px; display: inline-flex; gap: 10px; align-items: center; }
 .energy-legend .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; vertical-align: -1px; }
+
+/* ---- Library multi-selection -------------------------------------------- */
+.selection-bar { display: flex; align-items: center; gap: 10px; min-height: 34px; padding: 4px 0; font-size: 13px; }
+.selection-bar .push-right { margin-left: auto; }
+.table-wrap:focus { outline: none; }
+.tracks tbody tr { cursor: default; user-select: none; scroll-margin-top: 30px; }
+.tracks tr.selected td { background: #1d3550; }
+.tracks tr.selected:hover td { background: #22405f; }
+.tracks tr.in-set.selected td { opacity: 0.75; }
+/* The keyboard cursor: only shown while the list has focus. */
+.table-wrap:focus tr.cursor td { box-shadow: inset 0 1px 0 var(--accent), inset 0 -1px 0 var(--accent); }
+.table-wrap:focus tr.cursor td:first-child { box-shadow: inset 1px 1px 0 var(--accent), inset 0 -1px 0 var(--accent); }
+.table-wrap:focus tr.cursor td:last-child { box-shadow: inset -1px 1px 0 var(--accent), inset 0 -1px 0 var(--accent); }

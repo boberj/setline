@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import type { StatusView, TrackView } from "../shared/types";
+import type { AddRequest } from "./addRequest";
 import { api } from "./api";
 import { EnergyLegend } from "./components/bits";
 import { Library } from "./components/Library";
@@ -24,7 +25,7 @@ export function App() {
   const [library, setLibrary] = useState<TrackView[]>([]);
   const [selected, setSelected] = useState<TrackView | null>(null);
   const [inSet, setInSet] = useState<Set<string>>(new Set());
-  const [pendingAdd, setPendingAdd] = useState<TrackView | null>(null);
+  const [pendingAdd, setPendingAdd] = useState<AddRequest | null>(null);
 
   useEffect(() => {
     api<StatusView>("/api/status")
