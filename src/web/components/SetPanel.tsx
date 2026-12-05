@@ -13,7 +13,7 @@ import { CSS } from "@dnd-kit/utilities";
 import { formatDuration, harmonicSort, suggestNext, transition, type EnergyDirection } from "../../shared/music";
 import type { SetDetail, SetSummary, TrackView } from "../../shared/types";
 import { api } from "../api";
-import { artistLine, KeyBadge, TransitionInfo } from "./bits";
+import { artistLine, EnergyMeter, KeyBadge, TransitionInfo } from "./bits";
 import { CurveChart } from "./CurveChart";
 
 /**
@@ -343,6 +343,7 @@ export function SetPanel({
                       </span>
                       <KeyBadge code={track.key} />
                       <span className="num">{track.bpm != null ? Math.round(track.bpm) : "–"}</span>
+                      <EnergyMeter value={track.energy} compact />
                       <TransitionInfo t={t} />
                     </li>
                   ))}
@@ -394,9 +395,7 @@ function SetRow({
         <span className="num" title="BPM">
           {t.bpm != null ? t.bpm.toFixed(t.bpm % 1 ? 1 : 0) : "–"}
         </span>
-        <span className="num" title="Energy (1–10)">
-          E{t.energy ?? "–"}
-        </span>
+        <EnergyMeter value={t.energy} compact />
         <button
           className="remove"
           onClick={(ev) => {

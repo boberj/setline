@@ -3,7 +3,7 @@ import { bpmInRange, formatDuration, keyRelation, splitCamelot, type MixAttrs } 
 import type { LookupProgress, PlaylistView, StatusView, TrackView } from "../../shared/types";
 import { api } from "../api";
 import { saveManualField } from "../trackEdit";
-import { artistLine, EditableCell, KeyBadge, SourceTag, sourcesTooltip } from "./bits";
+import { artistLine, EditableCell, EnergyMeter, KeyBadge, SourceTag, sourcesTooltip } from "./bits";
 
 /**
  * The left half of the set builder: pick where tracks come from (one playlist,
@@ -317,7 +317,7 @@ export function Library({
               {header("artist", "Artist")}
               {header("bpm", "BPM", "num-col")}
               {header("key", "Key")}
-              {header("energy", "Energy", "num-col")}
+              {header("energy", "Energy", "energy-col")}
               <th className="num-col">Time</th>
             </tr>
           </thead>
@@ -364,11 +364,11 @@ export function Library({
                     onSave={async (v) => updateTrack(await saveManualField(t, "key", v))}
                   />
                 </td>
-                <td className="num-col">
+                <td className="energy-col">
                   <EditableCell
                     display={
                       <>
-                        {t.energy ?? "–"} <SourceTag source={t.energySource} />
+                        <EnergyMeter value={t.energy} /> <SourceTag source={t.energySource} />
                       </>
                     }
                     initial={t.bySource.manual?.energy?.toString() ?? ""}

@@ -17,6 +17,12 @@
   --warning: #fbb315;
   --critical: #dc3c3d;
   --accent: #338ced;
+  /* Energy bands: one orange hue in four validated brightness steps (dark surface). */
+  --energy-low: #984b16;
+  --energy-mid: #cc6700;
+  --energy-high: #f58e02;
+  --energy-peak: #ffc06e;
+  --energy-track: #2f2620;
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   font-size: 14px;
   background: var(--bg);
@@ -120,7 +126,7 @@ button.add { padding: 0 7px; line-height: 20px; font-weight: 700; }
 .set-list { list-style: none; padding: 0; margin: 4px 0; }
 .set-item { margin: 0; }
 .set-item.dragging { opacity: 0.85; z-index: 10; position: relative; }
-.set-track { display: grid; grid-template-columns: 18px 22px 32px 1fr 52px 40px 30px 24px; align-items: center; gap: 8px; padding: 4px 6px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-2); cursor: pointer; }
+.set-track { display: grid; grid-template-columns: 18px 22px 32px 1fr 52px 40px 66px 24px; align-items: center; gap: 8px; padding: 4px 6px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-2); cursor: pointer; }
 .set-item.selected .set-track { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
 .set-track img, .img-ph { border-radius: 3px; width: 32px; height: 32px; background: #333; }
 .set-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -139,8 +145,8 @@ button.remove:hover { color: #ff8a8a; }
 .verdict-unknown .verdict-icon, .verdict-unknown .verdict-word { color: var(--text-secondary); }
 
 .suggestions ul { list-style: none; padding: 0; margin: 0; }
-.suggestions li { display: grid; grid-template-columns: 28px 1fr 52px 36px; grid-template-rows: auto auto; align-items: center; gap: 0 8px; padding: 4px 0; border-bottom: 1px solid #242424; }
-.suggestions li .transition { grid-column: 2 / 5; padding: 0; }
+.suggestions li { display: grid; grid-template-columns: 28px 1fr 52px 36px 66px; grid-template-rows: auto auto; align-items: center; gap: 0 8px; padding: 4px 0; border-bottom: 1px solid #242424; }
+.suggestions li .transition { grid-column: 2 / 6; padding: 0; }
 .sugg-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ---- Screenshot import --------------------------------------------------- */
@@ -161,3 +167,18 @@ button.remove:hover { color: #ff8a8a; }
 .checklist li { margin: 12px 0; }
 .checklist .ok { color: var(--good); font-weight: 700; margin-right: 6px; }
 .checklist .todo { color: var(--text-secondary); margin-right: 6px; }
+
+/* ---- Energy meter --------------------------------------------------------- */
+.energy-col { text-align: left; }
+.energy { display: inline-flex; align-items: center; gap: 6px; vertical-align: middle; }
+.energy-cells { display: inline-flex; gap: 2px; }
+.energy-cells span { width: 5px; height: 10px; border-radius: 1.5px; background: var(--energy-track); }
+.energy.compact .energy-cells span { width: 3px; height: 8px; border-radius: 1px; }
+.energy-num { min-width: 1.2em; text-align: right; font-variant-numeric: tabular-nums; color: var(--text-primary); }
+.energy-none .energy-num { color: var(--text-secondary); }
+.energy-low .energy-cells .on, .energy-low .swatch { background: var(--energy-low); }
+.energy-mid .energy-cells .on, .energy-mid .swatch { background: var(--energy-mid); }
+.energy-high .energy-cells .on, .energy-high .swatch { background: var(--energy-high); }
+.energy-peak .energy-cells .on, .energy-peak .swatch { background: var(--energy-peak); }
+.energy-legend { margin-left: 10px; display: inline-flex; gap: 10px; align-items: center; }
+.energy-legend .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; vertical-align: -1px; }

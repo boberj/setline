@@ -145,3 +145,65 @@ export function EditableCell({
 export function artistLine(t: TrackView): string {
   return t.artists.join(", ");
 }
+
+/** Energy bands: the bar's colour says roughly how hot a track is at a glance. */
+export function energyBand(level: number): "low" | "mid" | "high" | "peak" {
+  return level >= 9 ? "peak" : level >= 7 ? "high" : level >= 4 ? "mid" : "low";
+}
+
+/**
+ * Energy (1–10) drawn as a 10-segment level meter, like the LED meters on a
+ * DJ mixer, with the number beside it.
+ *
+ * - **Length** (how many segments are lit) is the main signal: bars line up in
+ *   a column, so scanning down the list compares them instantly.
+ * - **Colour** repeats it coarsely, so peak tracks pop out even when you're
+ *   not counting: one orange hue in four brightness steps
+ *   (low 1–3, mid 4–6, high 7–8, peak 9–10), checked for contrast and
+ *   distinctness on the dark background.
+ * - Unlit segments stay faintly visible, so the full 1–10 scale is always
+ *   there to compare against; unknown energy shows an empty meter and "–".
+ */
+export function EnergyMeter({ value, compact = false }: { value: number | null; compact?: boolean }) {
+  const level = value == null ? 0 : Math.min(10, Math.max(0, Math.round(value)));
+  const band = energyBand(level);
+  const label = value == null ? "Energy unknown" : `Energy ${level} of 10 (${band})`;
+  return (
+    <span
+      className={`energy energy-${value == null ? "none" : band}${compact ? " compact" : ""}`}
+      role="meter"
+      aria-label={label}
+      aria-valuemin={1}
+      aria-valuemax={10}
+      aria-valuenow={value == null ? undefined : level}
+      title={label}
+    >
+      <span className="energy-cells" aria-hidden>
+        {Array.from({ length: 10 }, (_, i) => (
+          <span key={i} className={i < level ? "on" : undefined} />
+        ))}
+      </span>
+      <span className="energy-num">{value == null ? "–" : level}</span>
+    </span>
+  );
+}
+
+/** A one-line key explaining the energy colours, for the footer. */
+export function EnergyLegend() {
+  const bands = [
+    ["low", "1–3 low"],
+    ["mid", "4–6 mid"],
+    ["high", "7–8 high"],
+    ["peak", "9–10 peak"],
+  ] as const;
+  return (
+    <span className="energy-legend">
+      Energy:
+      {bands.map(([band, text]) => (
+        <span key={band} className={`energy-${band}`}>
+          <span className="swatch" aria-hidden /> {text}
+        </span>
+      ))}
+    </span>
+  );
+}

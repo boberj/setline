@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { StatusView, TrackView } from "../shared/types";
 import { api } from "./api";
+import { EnergyLegend } from "./components/bits";
 import { Library } from "./components/Library";
 import { ScreenshotImport } from "./components/ScreenshotImport";
 import { SetPanel } from "./components/SetPanel";
@@ -104,7 +105,7 @@ export function App() {
             </a>
           </>
         )}
-        . Source tags: S = screenshot, M = manual, R = ReccoBeats, G = GetSongBPM.
+        . Source tags: S = screenshot, M = manual, R = ReccoBeats, G = GetSongBPM. <EnergyLegend />
       </footer>
     </div>
   );
