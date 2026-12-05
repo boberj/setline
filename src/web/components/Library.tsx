@@ -3,6 +3,7 @@ import { bpmInRange, formatDuration, keyRelation, splitCamelot, type MixAttrs } 
 import type { LookupProgress, PlaylistView, StatusView, TrackView } from "../../shared/types";
 import type { AddRequest } from "../addRequest";
 import { api } from "../api";
+import { endTrackDrag, startTrackDrag } from "../trackDrag";
 import { useListSelection } from "../useListSelection";
 import { saveManualField } from "../trackEdit";
 import { artistLine, EditableCell, EnergyMeter, KeyBadge, SourceTag, sourcesTooltip } from "./bits";
@@ -201,6 +202,19 @@ export function Library({
     sel.onItemClick(e, id);
   };
 
+  /**
+   * Drag rows into the set. Like Windows Explorer: dragging a selected row
+   * carries the whole selection; dragging an unselected row selects it and
+   * carries just that row.
+   */
+  const onRowDragStart = (e: React.DragEvent, t: TrackView) => {
+    if (sel.selected.has(t.id)) startTrackDrag(e, selectedTracks);
+    else {
+      sel.selectOnly(t.id);
+      startTrackDrag(e, [t]);
+    }
+  };
+
   const updateTrack = (updated: TrackView) => setTracks((ts) => ts.map((t) => (t.id === updated.id ? updated : t)));
 
   const missingCount = tracks.filter((t) => t.bpm == null || t.key == null).length;
@@ -359,7 +373,7 @@ export function Library({
           </>
         ) : (
           <span className="muted">
-            Click, Shift+click or Ctrl+click to select tracks · Ctrl+A selects all · Enter adds them to the set
+            Click, Shift+click or Ctrl+click to select tracks · Ctrl+A selects all · Enter or drag adds them to the set
           </span>
         )}
         {playlist && playlist.syncedCount != null && tracks.length > 0 && (
@@ -397,6 +411,9 @@ export function Library({
                   .filter(Boolean)
                   .join(" ")}
                 aria-selected={sel.selected.has(t.id)}
+                draggable
+                onDragStart={(e) => onRowDragStart(e, t)}
+                onDragEnd={endTrackDrag}
                 onMouseDown={sel.onItemMouseDown}
                 onClick={(e) => onRowClick(e, t.id)}
                 onDoubleClick={(e) => {

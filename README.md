@@ -43,6 +43,12 @@ sources disagree, for example one says 124 BPM and another says 62 (half-time).
   **+ Add whole playlist to set** adds every track of the current playlist in
   playlist order. If no set exists yet, it creates one named after the
   playlist. Both bulk adds skip tracks that are already in the set.
+- **Drag and drop into the set:** drag library tracks onto the set panel. A
+  blue line shows where they'll be inserted (dropping below the last track,
+  or anywhere else on the panel, adds them at the end). As in Windows Explorer,
+  dragging a selected track carries the whole selection, and dragging an
+  unselected track carries just that one. A multi-track drag skips tracks
+  already in the set; a single track is added even if it's there.
 - **Set builder:** add tracks with **+** or a double-click, then drag them to
   reorder. New tracks go in after the selected set track. Between every pair of tracks the app shows a verdict:
   - **Smooth:** same key, or a neighbour on the Camelot wheel, at a similar tempo.

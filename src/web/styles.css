@@ -126,6 +126,20 @@ button.add { padding: 0 7px; line-height: 20px; font-weight: 700; }
 .set-list { list-style: none; padding: 0; margin: 4px 0; }
 .set-item { margin: 0; }
 .set-item.dragging { opacity: 0.85; z-index: 10; position: relative; }
+
+/* Dragging tracks from the library into the set. */
+.set-panel.drop-target { outline: 2px dashed var(--accent); outline-offset: -2px; }
+.set-item { position: relative; }
+/* The insertion line: above the row the tracks will be inserted before, or below the last row. */
+.set-item.drop-before::before,
+.set-list.drop-end::after {
+  content: ""; display: block; height: 3px; border-radius: 2px; background: var(--accent); margin: 2px 0;
+}
+.drag-badge {
+  /* Rendered off-screen only long enough for the browser to snapshot it as the drag image. */
+  position: fixed; top: -1000px; left: 0; max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  background: var(--accent); color: #fff; font-weight: 600; padding: 4px 10px; border-radius: 12px;
+}
 .set-track { display: grid; grid-template-columns: 18px 22px 32px 1fr 52px 40px 66px 24px; align-items: center; gap: 8px; padding: 4px 6px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-2); cursor: pointer; }
 .set-item.selected .set-track { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
 .set-track img, .img-ph { border-radius: 3px; width: 32px; height: 32px; background: #333; }

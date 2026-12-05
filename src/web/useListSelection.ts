@@ -159,5 +159,11 @@ export function useListSelection(ids: string[], resetKey: unknown) {
     onItemMouseDown,
     onKeyDown,
     clear: () => setSelected(new Set()),
+    /** Select just this item (used when a drag starts on an unselected row). */
+    selectOnly: (id: string) => {
+      setSelected(new Set([id]));
+      setAnchor(id);
+      setCursor(id);
+    },
   };
 }

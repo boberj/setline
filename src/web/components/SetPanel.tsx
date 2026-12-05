@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   closestCenter,
   DndContext,
@@ -14,6 +14,7 @@ import { formatDuration, harmonicSort, suggestNext, transition, type EnergyDirec
 import type { SetDetail, SetSummary, TrackView } from "../../shared/types";
 import type { AddRequest } from "../addRequest";
 import { api } from "../api";
+import { isTrackDrag, takeDraggedTracks } from "../trackDrag";
 import { artistLine, EnergyMeter, KeyBadge, TransitionInfo } from "./bits";
 import { CurveChart } from "./CurveChart";
 
@@ -64,6 +65,9 @@ export function SetPanel({
   const [undo, setUndo] = useState<Entry[] | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [pushing, setPushing] = useState(false);
+  /** While library tracks are dragged over the panel: the index they'd be inserted at. */
+  const [dropIndex, setDropIndex] = useState<number | null>(null);
+  const listRef = useRef<HTMLOListElement>(null);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
@@ -129,11 +133,11 @@ export function SetPanel({
   };
 
   /**
-   * Insert tracks after the selected set track (or at the end), keeping their
-   * order. Bulk adds skip tracks already in the set. With no set yet, a new
+   * Insert tracks after the selected set track (or at the end, or at the
+   * drop position when dragged in), keeping their order. Bulk adds skip tracks already in the set. With no set yet, a new
    * one is created (named after the playlist when a whole playlist is added).
    */
-  const insert = async ({ tracks, skipExisting, setName }: AddRequest) => {
+  const insert = async ({ tracks, skipExisting, setName, position }: AddRequest) => {
     const present = new Set(skipExisting ? entries.map((e) => e.track.id) : []);
     const toAdd = tracks.filter((t) => {
       if (present.has(t.id)) return false;
@@ -154,7 +158,7 @@ export function SetPanel({
       setMessage(summary);
       return;
     }
-    const at = selectedEntry ? entries.indexOf(selectedEntry) + 1 : entries.length;
+    const at = position ?? (selectedEntry ? entries.indexOf(selectedEntry) + 1 : entries.length);
     const added = toAdd.map((track) => ({ uid: `e${++uidCounter}`, track }));
     const next = [...entries.slice(0, at), ...added, ...entries.slice(at)];
     // Select the last added track, so the next add continues after it.
@@ -169,6 +173,42 @@ export function SetPanel({
     void insert(pendingAdd);
     onPendingHandled();
   }, [pendingAdd]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /**
+   * Dropping library tracks onto the panel. The insertion point is the first
+   * set row whose vertical middle is below the pointer: above a row's middle
+   * means "before this track". Below every row (or anywhere else on the
+   * panel, e.g. the suggestions) means "at the end".
+   */
+  const dropIndexAt = (clientY: number): number => {
+    const rows = listRef.current?.querySelectorAll(":scope > .set-item > .set-track") ?? [];
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i]!.getBoundingClientRect();
+      if (clientY < r.top + r.height / 2) return i;
+    }
+    return entries.length;
+  };
+  const onPanelDragOver = (e: React.DragEvent) => {
+    if (!isTrackDrag(e)) return; // not ours (e.g. a file from the desktop): don't accept it
+    e.preventDefault(); // this is what tells the browser a drop is allowed here
+    e.dataTransfer.dropEffect = "copy";
+    const at = dropIndexAt(e.clientY);
+    if (at !== dropIndex) setDropIndex(at);
+  };
+  const onPanelDragLeave = (e: React.DragEvent) => {
+    // dragleave also fires when moving between children; only clear when truly leaving the panel.
+    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropIndex(null);
+  };
+  const onPanelDrop = (e: React.DragEvent) => {
+    if (!isTrackDrag(e)) return;
+    e.preventDefault();
+    const tracks = takeDraggedTracks();
+    const at = dropIndex ?? entries.length;
+    setDropIndex(null);
+    // Like the "Add selected" button: a multi-track drag skips tracks already in
+    // the set; dragging a single track adds it even if it's there (repeats are allowed).
+    if (tracks?.length) void insert({ tracks, skipExisting: tracks.length > 1, position: at });
+  };
 
   const onDragEnd = (e: DragEndEvent) => {
     if (!e.over || e.active.id === e.over.id) return;
@@ -231,7 +271,12 @@ export function SetPanel({
   const labels = entries.map((e) => `${e.track.name} – ${artistLine(e.track)}`);
 
   return (
-    <section className="panel set-panel">
+    <section
+      className={`panel set-panel ${dropIndex != null ? "drop-target" : ""}`}
+      onDragOver={onPanelDragOver}
+      onDragLeave={onPanelDragLeave}
+      onDrop={onPanelDrop}
+    >
       <div className="panel-head">
         <h2>Set</h2>
         <div className="row gap">
@@ -264,7 +309,8 @@ export function SetPanel({
 
       {!detail ? (
         <div className="empty">
-          Create a set with <strong>+ New set</strong>, or just press <strong>+</strong> on a track in the library.
+          Create a set with <strong>+ New set</strong>, or just press <strong>+</strong> on a track in the library (or drag
+          tracks here).
         </div>
       ) : (
         <>
@@ -330,7 +376,7 @@ export function SetPanel({
 
           <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
             <SortableContext items={entries.map((e) => e.uid)} strategy={verticalListSortingStrategy}>
-              <ol className="set-list">
+              <ol ref={listRef} className={`set-list ${dropIndex != null && dropIndex === entries.length ? "drop-end" : ""}`}>
                 {entries.map((e, i) => (
                   <SetRow
                     key={e.uid}
@@ -338,6 +384,7 @@ export function SetPanel({
                     index={i}
                     previous={entries[i - 1]?.track ?? null}
                     selected={selectedEntry?.uid === e.uid}
+                    dropBefore={dropIndex === i}
                     onSelect={() => setSelected(e.uid)}
                     onRemove={() => remove(e.uid)}
                   />
@@ -345,7 +392,7 @@ export function SetPanel({
               </ol>
             </SortableContext>
           </DndContext>
-          {entries.length === 0 && <div className="empty">Empty set: add tracks from the library with +.</div>}
+          {entries.length === 0 && <div className="empty">Empty set: add tracks from the library with +, or drag them here.</div>}
 
           {selectedEntry && (
             <div className="suggestions">
@@ -385,6 +432,7 @@ function SetRow({
   index,
   previous,
   selected,
+  dropBefore,
   onSelect,
   onRemove,
 }: {
@@ -392,6 +440,8 @@ function SetRow({
   index: number;
   previous: TrackView | null;
   selected: boolean;
+  /** Draw the insertion line above this row (library tracks are being dragged here). */
+  dropBefore: boolean;
   onSelect: () => void;
   onRemove: () => void;
 }) {
@@ -401,7 +451,7 @@ function SetRow({
     <li
       ref={setNodeRef}
       style={{ transform: CSS.Transform.toString(transform), transition: dndTransition }}
-      className={`set-item ${selected ? "selected" : ""} ${isDragging ? "dragging" : ""}`}
+      className={`set-item ${selected ? "selected" : ""} ${isDragging ? "dragging" : ""} ${dropBefore ? "drop-before" : ""}`}
     >
       {previous && <TransitionInfo t={transition(previous, t)} />}
       <div className="set-track" onClick={onSelect}>
