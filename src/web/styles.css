@@ -125,25 +125,18 @@ button.add { padding: 0 7px; line-height: 20px; font-weight: 700; }
 
 .set-list { list-style: none; padding: 0; margin: 4px 0; }
 .set-item { margin: 0; }
-.set-item.dragging { opacity: 0.85; z-index: 10; position: relative; }
 /* The whole row is the drag handle now; no text selection while dragging. */
 .set-track { user-select: none; }
 
-/* Dragging tracks from the library into the set. */
-.set-panel.drop-target { outline: 2px dashed var(--accent); outline-offset: -2px; }
-.set-item { position: relative; }
-/* The insertion line: above the row the tracks will be inserted before, or below the last row. */
-.set-item.drop-before::before,
-.set-list.drop-end::after {
-  content: ""; display: block; height: 3px; border-radius: 2px; background: var(--accent); margin: 2px 0;
-}
+/* Dragging library tracks into the set (native drag and drop). */
+.set-panel.drop-target .set-col { outline: 2px dashed var(--accent); outline-offset: -2px; }
 .drag-badge {
   /* Rendered off-screen only long enough for the browser to snapshot it as the drag image. */
   position: fixed; top: -1000px; left: 0; max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   background: var(--accent); color: #fff; font-weight: 600; padding: 4px 10px; border-radius: 12px;
 }
-.set-track { display: grid; grid-template-columns: 18px 26px 22px 32px 1fr 52px 40px 66px 24px; align-items: center; gap: 8px; padding: 4px 6px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-2); cursor: pointer; }
-.set-item.selected .set-track { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.set-track { display: grid; grid-template-columns: 18px 26px 22px 32px 1fr 52px 40px 66px 24px; align-items: center; gap: 8px; padding: 4px 6px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-2); cursor: grab; }
+.set-item.selected .set-track { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; background: #1e3350; }
 .set-track img, .img-ph { border-radius: 3px; width: 32px; height: 32px; background: #333; }
 .set-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .handle { cursor: grab; color: var(--text-secondary); touch-action: none; }
@@ -240,6 +233,7 @@ button.play.current { background: var(--accent); border-color: var(--accent); co
 .transition button.preview { margin-left: 10px; font-size: 12px; }
 /* Only on the hovered or selected track, so six links don't compete with the verdicts. */
 .set-item:not(:hover):not(.selected):not(:focus-within) .transition button.preview { opacity: 0; }
+.section-item:not(:hover):not(:focus-within) > .transition button.preview { opacity: 0; }
 .transition button.preview:disabled { color: var(--text-secondary); text-decoration: none; cursor: default; }
 
 .player-bar {
@@ -263,3 +257,69 @@ button.play.current { background: var(--accent); border-color: var(--accent); co
 .player-msg.error { color: var(--warning); }
 .volume { display: flex; align-items: center; gap: 6px; }
 .volume input { width: 90px; accent-color: var(--accent); }
+
+/* ------------------------------------------------------------------ */
+/* Moving rows (pointer drag), sections and sublists                   */
+/* ------------------------------------------------------------------ */
+
+body.row-dragging, body.row-dragging * { cursor: grabbing !important; user-select: none; }
+.drag-badge.live { pointer-events: none; z-index: 1000; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5); }
+.drop-line { position: fixed; height: 3px; border-radius: 2px; background: var(--accent); pointer-events: none; z-index: 999; }
+.being-dragged { opacity: 0.45; }
+.set-list, .sublist-rows { outline: none; }
+.small-text { font-size: 12px; }
+.nowrap { white-space: nowrap; }
+.hint { font-size: 12px; line-height: 1.5; margin: 4px 0 0; }
+
+/* Library hidden: the set and its sublists share the width, each scrolling on its own. */
+main.builder.wide { grid-template-columns: minmax(0, 1fr); }
+.set-panel:not(.wide) > .set-col { display: flex; flex-direction: column; }
+.set-panel.wide { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding: 0; background: none; border: none; overflow: hidden; }
+.set-panel.wide > .set-col, .sublists-col {
+  display: flex; flex-direction: column; min-height: 0; overflow: auto;
+  background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 12px;
+}
+.library-toggle { display: inline-flex; align-items: center; gap: 8px; }
+.library-toggle[aria-pressed="false"] { border-color: var(--accent); color: #cfe3fb; }
+
+/* Name fields of lists and sections: look like text until hovered or focused. */
+.group-name { flex: 1; min-width: 80px; font-weight: 600; background: transparent; border: 1px solid transparent; border-radius: 5px; padding: 3px 6px; color: var(--text-primary); }
+.group-name:hover { border-color: #3a3a3a; }
+.group-name:focus { border-color: var(--accent); background: var(--bg); outline: none; }
+.group-name::placeholder { color: #8a8a8a; font-weight: 400; }
+
+/* Sections: a tinted box around their tracks. */
+.section-item { list-style: none; }
+.section-box { border: 1px solid #2c3a4d; background: #18202b; border-radius: 10px; padding: 0 6px 6px; margin: 2px 0; }
+.section-box.collapsed { padding-bottom: 0; }
+.section-box.drop-into { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.section-head { display: flex; align-items: center; gap: 8px; padding: 5px 2px; cursor: grab; user-select: none; }
+.section-rows { list-style: none; padding: 0; margin: 0; }
+button.collapse { background: none; border: none; padding: 0 4px; color: var(--text-secondary); }
+
+/* Sublists */
+.new-sublist {
+  display: flex; flex-direction: column; align-items: center; gap: 4px; width: 100%; padding: 14px; margin-bottom: 12px;
+  border: 2px dashed #3d5a80; border-radius: 10px; background: #1a2230; color: #cfe3fb;
+}
+.new-sublist span { font-size: 12px; color: #9fb6d3; }
+.new-sublist.active, .new-sublist:hover:not(:disabled) { border-color: var(--accent); background: #1a2a40; }
+.sublist { border: 1px solid #333; border-radius: 10px; background: #1d1d1d; margin-bottom: 12px; overflow: hidden; flex: none; }
+.sublist-head { display: flex; align-items: center; gap: 8px; padding: 6px 8px; background: #232323; border-bottom: 1px solid #333; cursor: grab; user-select: none; }
+.sublist-head a { text-decoration: none; }
+.sublist-rows { list-style: none; margin: 0; padding: 4px 6px 6px; }
+.sublist-row {
+  display: grid; grid-template-columns: 14px 24px 1fr 52px 40px 66px 24px; gap: 8px; align-items: center;
+  padding: 4px 6px; border: 1px solid transparent; border-bottom-color: #262626; border-radius: 6px; cursor: grab; user-select: none;
+}
+.sublist-row.selected { border-color: var(--accent); background: #1e3350; }
+.sublist-row.playing .set-title { color: var(--accent); font-weight: 600; }
+.sublist-empty { padding: 14px; text-align: center; color: var(--text-secondary); border: 1px dashed #333; border-radius: 6px; margin: 4px 0; }
+
+/* The "delete list" question */
+.modal-backdrop { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.55); display: flex; align-items: center; justify-content: center; z-index: 2000; }
+.modal { width: min(420px, 92vw); background: #232323; border: 1px solid #3a3a3a; border-radius: 12px; padding: 18px; box-shadow: 0 12px 30px rgba(0, 0, 0, 0.6); }
+.modal h3 { margin: 0 0 8px; font-size: 16px; }
+.modal p { margin: 0; color: #c4c4c4; line-height: 1.5; }
+.modal-actions { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }
+button.link-plain { background: none; border-color: transparent; color: var(--text-secondary); }

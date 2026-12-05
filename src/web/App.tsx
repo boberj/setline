@@ -28,6 +28,13 @@ export function App() {
   const [selected, setSelected] = useState<TrackView | null>(null);
   const [inSet, setInSet] = useState<Set<string>>(new Set());
   const [pendingAdd, setPendingAdd] = useState<AddRequest | null>(null);
+  // Hiding the library gives the set the whole width, with sublists beside it. Remembered.
+  const [libraryHidden, setLibraryHidden] = useState(() => localStorage.getItem("libraryHidden") === "1");
+  const toggleLibrary = () =>
+    setLibraryHidden((h) => {
+      localStorage.setItem("libraryHidden", h ? "0" : "1");
+      return !h;
+    });
 
   useEffect(() => {
     api<StatusView>("/api/status")
@@ -57,6 +64,24 @@ export function App() {
               Screenshot import
             </button>
           </nav>
+          {tab === "build" && (
+            <button
+              className="library-toggle"
+              onClick={toggleLibrary}
+              aria-pressed={!libraryHidden}
+              title={
+                libraryHidden
+                  ? "Show the library (sublists are hidden while it's shown)"
+                  : "Hide the library: the set gets the whole width, with sublists beside it"
+              }
+            >
+              <svg width="16" height="14" viewBox="0 0 16 14" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+                <rect x="1" y="1" width="14" height="12" rx="2" />
+                <line x1="6" y1="1" x2="6" y2="13" />
+              </svg>
+              {libraryHidden ? "Show library" : "Hide library"}
+            </button>
+          )}
           <div className="user">
             {status.user?.name}{" "}
             <button
@@ -72,7 +97,8 @@ export function App() {
         </header>
 
         {tab === "build" ? (
-          <main className="builder">
+          <main className={`builder ${libraryHidden ? "wide" : ""}`}>
+            {!libraryHidden && (
             <Library
               status={status}
               version={version}
@@ -81,9 +107,11 @@ export function App() {
               inSet={inSet}
               onAdd={setPendingAdd}
             />
+            )}
             <SetPanel
               version={version}
               library={library}
+              wide={libraryHidden}
               pendingAdd={pendingAdd}
               onPendingHandled={() => setPendingAdd(null)}
               onSelectionChange={setSelected}

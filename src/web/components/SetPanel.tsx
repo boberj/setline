@@ -1,49 +1,64 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import {
-  closestCenter,
-  DndContext,
-  KeyboardSensor,
-  PointerSensor,
-  useSensor,
-  useSensors,
-  type DragEndEvent,
-} from "@dnd-kit/core";
-import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
-import { CSS } from "@dnd-kit/utilities";
 import { formatDuration, harmonicSort, suggestNext, transition, type EnergyDirection } from "../../shared/music";
 import type { SetDetail, SetSummary, TrackView } from "../../shared/types";
 import type { AddRequest } from "../addRequest";
 import { api } from "../api";
+import { PREVIEW_LEAD_MS, usePlayer } from "../player";
+import { clickSelect, emptySelection, selectOnly, type RowSelection } from "../rowSelection";
+import {
+  createSublist,
+  deleteSublist,
+  findGroup,
+  fromDetail,
+  insertTracks,
+  keyboardMove,
+  listEntries,
+  moveGroup,
+  moveTracks,
+  newGroupId,
+  removeEntry,
+  reuseUids,
+  sectionRange,
+  SET,
+  snapOutsideSections,
+  sublists,
+  toSaveBody,
+  ungroup,
+  updateGroup,
+  withEntries,
+  type Entry,
+  type Group,
+  type ListKey,
+  type SetModel,
+} from "../setModel";
 import { isTrackDrag, takeDraggedTracks } from "../trackDrag";
+import { useRowDrag, type DragPayload, type DropTarget } from "../useRowDrag";
 import { artistLine, EnergyMeter, KeyBadge, TransitionInfo } from "./bits";
 import { CurveChart } from "./CurveChart";
 import { PlayButton, usePlayTrack } from "./PlayerBar";
-import { PREVIEW_LEAD_MS, usePlayer } from "../player";
+import { DeleteSublistDialog, GroupName, Sublists, type RowHandlers } from "./Sublists";
 
 /**
- * The right half of the set builder: the running order of the current set.
+ * The set: its running order, and (with the library hidden) its sublists.
  *
- * - Drag tracks (or use the keyboard: focus the ⠿ handle, Space, arrows) to reorder.
+ * - Select tracks like in the library (click, Shift/Ctrl+click) and drag them
+ *   from anywhere on the row: within the set, into a section, into a sublist,
+ *   or onto "+ New sublist". Alt+↑/↓ moves the selection from the keyboard.
+ * - A sublist dragged into the set becomes a section: a named block that moves
+ *   as one, can be collapsed, and is ungrouped back into plain tracks.
  * - Between every pair of tracks you see how well they mix: key relation on the
  *   Camelot wheel, the tempo change needed, and the energy step.
- * - Click a track to select it: "Suggest next" ranks library tracks that follow
- *   it well, and new tracks are inserted after it.
- * - "Harmonic sort" re-orders the whole set for smooth transitions (undoable).
- * - "Push to Spotify" saves the set as a private playlist in your account.
+ * - The selected track drives "Suggest next" (library shown) and is where new
+ *   tracks from the library are inserted after.
+ * - "Push to Spotify" saves the set (sections included) as a private playlist.
  */
 
-/** A set entry with a stable key, because the same track may appear twice. */
-interface Entry {
-  uid: string;
-  track: TrackView;
-}
-
-let uidCounter = 0;
-const toEntries = (tracks: TrackView[]): Entry[] => tracks.map((track) => ({ uid: `e${++uidCounter}`, track }));
+const EMPTY: SetModel = { entries: [], groups: [] };
 
 export function SetPanel({
   version,
   library,
+  wide,
   pendingAdd,
   onPendingHandled,
   onSelectionChange,
@@ -52,6 +67,8 @@ export function SetPanel({
   version: number;
   /** All synced tracks: the pool for suggestions. */
   library: TrackView[];
+  /** Library hidden: the set takes the left half and sublists the right. */
+  wide: boolean;
   /** Tracks the library asked to add (handled here, then cleared). */
   pendingAdd: AddRequest | null;
   onPendingHandled: () => void;
@@ -61,20 +78,31 @@ export function SetPanel({
   const [sets, setSets] = useState<SetSummary[]>([]);
   const [setId, setSetId] = useState<number | null>(() => Number(localStorage.getItem("currentSet")) || null);
   const [detail, setDetail] = useState<SetDetail | null>(null);
-  const [entries, setEntries] = useState<Entry[]>([]);
-  const [selected, setSelected] = useState<string | null>(null);
+  const [model, setModel] = useState<SetModel>(EMPTY);
+  const [sel, setSel] = useState<RowSelection>(emptySelection);
   const [direction, setDirection] = useState<EnergyDirection>("any");
-  const [undo, setUndo] = useState<Entry[] | null>(null);
+  const [undo, setUndo] = useState<SetModel | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [listMessage, setListMessage] = useState<string | null>(null);
   const [pushing, setPushing] = useState(false);
-  /** While library tracks are dragged over the panel: the index they'd be inserted at. */
-  const [dropIndex, setDropIndex] = useState<number | null>(null);
+  const [pushingGroup, setPushingGroup] = useState<string | null>(null);
+  /** While library tracks are dragged over the set: where they'd land. */
+  const [libDrop, setLibDrop] = useState<DropTarget | null>(null);
+  /** The sublist whose "what about its tracks?" question is open. */
+  const [deleting, setDeleting] = useState<string | null>(null);
+  /** A name field to focus (a list just created). */
+  const [focusGroup, setFocusGroup] = useState<string | null>(null);
   const listRef = useRef<HTMLOListElement>(null);
+  // Event handlers registered once (the drag hook) read the latest values here.
+  const modelRef = useRef(model);
+  modelRef.current = model;
+  const selRef = useRef(sel);
+  selRef.current = sel;
+  // Saves run one after another, so a push always sees the latest save.
+  const saveChain = useRef<Promise<unknown>>(Promise.resolve());
 
-  const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
-    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
-  );
+  const entries = model.entries;
+  const lists = sublists(model);
 
   // Load the list of sets, and the current set's contents.
   useEffect(() => {
@@ -88,58 +116,60 @@ export function SetPanel({
   }, [version, detail?.updatedAt]);
 
   useEffect(() => {
+    setSel(emptySelection);
+    setUndo(null);
+    setListMessage(null);
+  }, [setId]);
+
+  useEffect(() => {
     if (setId == null) {
       setDetail(null);
-      setEntries([]);
+      setModel(EMPTY);
       return;
     }
     localStorage.setItem("currentSet", String(setId));
     api<SetDetail>(`/api/sets/${setId}`)
       .then((d) => {
         setDetail(d);
-        // Keep existing uids where possible so a reload doesn't disturb a drag.
-        setEntries((prev) => {
-          const pool = [...prev];
-          return d.tracks.map((track) => {
-            const i = pool.findIndex((e) => e.track.id === track.id);
-            const reuse = i >= 0 ? pool.splice(i, 1)[0]! : null;
-            return { uid: reuse?.uid ?? `e${++uidCounter}`, track };
-          });
-        });
+        // Keep rows' identities where possible so a reload doesn't drop the selection.
+        setModel((prev) => reuseUids(prev, fromDetail(d)));
       })
       .catch(() => setSetId(null));
   }, [setId, version]);
 
-  const selectedEntry = entries.find((e) => e.uid === selected) ?? entries.at(-1) ?? null;
+  /** "The selected track": the last clicked set row, else the set's last track. */
+  const selectedEntry =
+    (sel.list === SET ? entries.find((e) => e.uid === sel.cursor) : undefined) ?? entries.at(-1) ?? null;
 
   useEffect(() => onSelectionChange(selectedEntry?.track ?? null), [selectedEntry?.track]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => onTrackIdsChange(new Set(entries.map((e) => e.track.id))), [entries]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  /** Save the new order locally right away and to the server in the background. */
-  const save = async (next: Entry[]) => {
-    setEntries(next);
+  /** Apply a change locally right away, and save it to the server in the background (in order). */
+  const save = (next: SetModel) => {
+    setModel(next);
+    modelRef.current = next;
     if (setId == null) return;
-    try {
-      const d = await api<SetDetail>(`/api/sets/${setId}`, { method: "PUT", body: { trackIds: next.map((e) => e.track.id) } });
-      setDetail(d);
-    } catch (e) {
-      setMessage((e as Error).message);
-    }
+    const id = setId;
+    saveChain.current = saveChain.current
+      .then(() => api<SetDetail>(`/api/sets/${id}`, { method: "PUT", body: toSaveBody(next) }))
+      .then((d) => setDetail(d))
+      .catch((e: Error) => setMessage(e.message));
   };
 
   const createSet = async (name: string, trackIds: string[] = []) => {
     const d = await api<SetDetail>("/api/sets", { body: { name, trackIds } });
-    setEntries(toEntries(d.tracks));
+    setModel(fromDetail(d));
     setSetId(d.id);
     return d;
   };
 
   /**
-   * Insert tracks after the selected set track (or at the end, or at the
-   * drop position when dragged in), keeping their order. Bulk adds skip tracks already in the set. With no set yet, a new
-   * one is created (named after the playlist when a whole playlist is added).
+   * Insert library tracks after the selected set track (joining its section),
+   * or at a drop position. Bulk adds skip tracks already in the set. With no
+   * set yet, a new one is created (named after the playlist when a whole
+   * playlist is added).
    */
-  const insert = async ({ tracks, skipExisting, setName, position }: AddRequest) => {
+  const insert = async ({ tracks, skipExisting, setName, position }: AddRequest, section?: string | null) => {
     const present = new Set(skipExisting ? entries.map((e) => e.track.id) : []);
     const toAdd = tracks.filter((t) => {
       if (present.has(t.id)) return false;
@@ -160,13 +190,14 @@ export function SetPanel({
       setMessage(summary);
       return;
     }
-    const at = position ?? (selectedEntry ? entries.indexOf(selectedEntry) + 1 : entries.length);
-    const added = toAdd.map((track) => ({ uid: `e${++uidCounter}`, track }));
-    const next = [...entries.slice(0, at), ...added, ...entries.slice(at)];
+    const after = selectedEntry ? entries.indexOf(selectedEntry) + 1 : entries.length;
+    const at = position ?? after;
+    const sec = section !== undefined ? section : position == null ? (selectedEntry?.section ?? null) : null;
+    const next = insertTracks(modelRef.current, toAdd, at, sec);
     // Select the last added track, so the next add continues after it.
-    setSelected(added.at(-1)!.uid);
+    setSel(selectOnly(SET, [next.entries[at + toAdd.length - 1]!.uid]));
     setMessage(summary);
-    await save(next);
+    save(next);
   };
 
   // Handle "add" requests coming from the library table.
@@ -176,61 +207,191 @@ export function SetPanel({
     onPendingHandled();
   }, [pendingAdd]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  /**
-   * Dropping library tracks onto the panel. The insertion point is the first
-   * set row whose vertical middle is below the pointer: above a row's middle
-   * means "before this track". Below every row (or anywhere else on the
-   * panel, e.g. the suggestions) means "at the end".
-   */
-  const dropIndexAt = (clientY: number): number => {
-    const rows = listRef.current?.querySelectorAll(":scope > .set-item > .set-track") ?? [];
-    for (let i = 0; i < rows.length; i++) {
-      const r = rows[i]!.getBoundingClientRect();
-      if (clientY < r.top + r.height / 2) return i;
+  // -------------------------------------------------------------------------
+  // Where would a drop land? (Pointer drags within the set and sublists, and
+  // the library's native drags.) Rows mark themselves with data-row and
+  // data-index; lists with data-list; see the markup below.
+  // -------------------------------------------------------------------------
+
+  const hitTest = (x: number, y: number, payload: DragPayload | { kind: "library" }): DropTarget | null => {
+    const el = document.elementFromPoint(x, y) as HTMLElement | null;
+    if (!el) return null;
+    const m = modelRef.current;
+
+    if (payload.kind === "group") {
+      if (el.closest('[data-zone="set"]')) {
+        const zone = listRef.current;
+        if (!zone) return null;
+        const index = snapOutsideSections(m.entries, rowIndexAt(zone, y));
+        return { kind: "list", list: SET, index, section: null, line: lineAt(zone, index, null) };
+      }
+      const col = el.closest<HTMLElement>('[data-zone="sublists"]');
+      if (!col) return null;
+      const cards = [...col.querySelectorAll<HTMLElement>("[data-card]")];
+      let position = cards.findIndex((c) => {
+        const r = c.getBoundingClientRect();
+        return y < r.top + r.height / 2;
+      });
+      if (position < 0) position = cards.length;
+      const anchor = cards[position] ?? cards.at(-1) ?? col.querySelector<HTMLElement>('[data-drop="new"]')!;
+      const r = anchor.getBoundingClientRect();
+      const top = cards[position] ? r.top - 6 : r.bottom + 5;
+      return { kind: "sublists", position, line: { top, left: r.left, width: r.width } };
     }
-    return entries.length;
+
+    if (payload.kind === "tracks" && el.closest('[data-drop="new"]')) return { kind: "new" };
+
+    let zone = el.closest<HTMLElement>("[data-list]");
+    // Anywhere else over the set column (its header, the curves, …) means "at the end of the set".
+    if (!zone && el.closest('[data-zone="set"]')) zone = listRef.current;
+    if (!zone) return null;
+    const list = zone.dataset.list!;
+    if (payload.kind === "library" && list !== SET) return null;
+    let index = rowIndexAt(zone, y);
+    let section: string | null = null;
+    if (list === SET) {
+      const box = el.closest<HTMLElement>("[data-section]");
+      const head = el.closest<HTMLElement>("[data-section-head]");
+      if (box) {
+        const range = sectionRange(m.entries, box.dataset.section!)!;
+        const hr = head?.getBoundingClientRect();
+        if (hr && y < hr.top + hr.height / 2) index = range[0]; // top half of a section header: just before the section
+        else {
+          section = box.dataset.section!;
+          index = Math.min(Math.max(index, range[0]), range[1]);
+        }
+      } else {
+        // Between two tracks of one section (e.g. over the transition line): join it, never split it.
+        const before = m.entries[index - 1]?.section;
+        if (before && m.entries[index]?.section === before) section = before;
+      }
+    }
+    return { kind: "list", list, index, section, line: lineAt(zone, index, section) };
   };
+
+  const onDrop = (payload: DragPayload, target: DropTarget) => {
+    const m = modelRef.current;
+    let next = m;
+    if (payload.kind === "tracks") {
+      if (target.kind === "new") {
+        const id = newGroupId();
+        next = moveTracks(m, payload.list, payload.uids, { newList: id }, 0);
+        setFocusGroup(id);
+        setSel(selectOnly(id, payload.uids));
+      } else if (target.kind === "list") {
+        next = moveTracks(m, payload.list, payload.uids, target.list!, target.index!, target.section ?? null);
+        setSel(selectOnly(target.list!, payload.uids));
+      }
+    } else if (target.kind === "list") {
+      next = moveGroup(m, payload.groupId, { list: "set", index: target.index! });
+    } else if (target.kind === "sublists") {
+      next = moveGroup(m, payload.groupId, { list: "sublists", position: target.position! });
+    }
+    if (next !== m) {
+      setUndo(null);
+      save(next);
+    }
+  };
+
+  const { drag, begin } = useRowDrag({ hitTest, onDrop });
+
+  // Library tracks dragged in with the browser's own drag and drop.
   const onPanelDragOver = (e: React.DragEvent) => {
     if (!isTrackDrag(e)) return; // not ours (e.g. a file from the desktop): don't accept it
     e.preventDefault(); // this is what tells the browser a drop is allowed here
     e.dataTransfer.dropEffect = "copy";
-    const at = dropIndexAt(e.clientY);
-    if (at !== dropIndex) setDropIndex(at);
+    const zone = listRef.current;
+    const t =
+      hitTest(e.clientX, e.clientY, { kind: "library" }) ??
+      (zone ? { kind: "list" as const, list: SET, index: entries.length, section: null, line: lineAt(zone, entries.length, null) } : null);
+    if (t?.index !== libDrop?.index || t?.section !== libDrop?.section || !libDrop) setLibDrop(t);
   };
   const onPanelDragLeave = (e: React.DragEvent) => {
     // dragleave also fires when moving between children; only clear when truly leaving the panel.
-    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropIndex(null);
+    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setLibDrop(null);
   };
   const onPanelDrop = (e: React.DragEvent) => {
     if (!isTrackDrag(e)) return;
     e.preventDefault();
     const tracks = takeDraggedTracks();
-    const at = dropIndex ?? entries.length;
-    setDropIndex(null);
+    const t = libDrop;
+    setLibDrop(null);
     // Like the "Add selected" button: a multi-track drag skips tracks already in
     // the set; dragging a single track adds it even if it's there (repeats are allowed).
-    if (tracks?.length) void insert({ tracks, skipExisting: tracks.length > 1, position: at });
+    if (tracks?.length) void insert({ tracks, skipExisting: tracks.length > 1, position: t?.index ?? entries.length }, t?.section ?? null);
   };
 
-  const onDragEnd = (e: DragEndEvent) => {
-    if (!e.over || e.active.id === e.over.id) return;
-    const from = entries.findIndex((x) => x.uid === e.active.id);
-    const to = entries.findIndex((x) => x.uid === e.over!.id);
-    void save(arrayMove(entries, from, to));
+  // -------------------------------------------------------------------------
+  // Rows: selection, drag start, keyboard
+  // -------------------------------------------------------------------------
+
+  /** A list's rows as shown, top to bottom (rows of collapsed sections are hidden). */
+  const visibleOrder = (list: ListKey): string[] => {
+    const m = modelRef.current;
+    if (list !== SET) return listEntries(m, list).map((e) => e.uid);
+    return m.entries.filter((e) => !e.section || !findGroup(m, e.section)?.collapsed).map((e) => e.uid);
   };
 
-  const remove = (uid: string) => {
-    if (selected === uid) setSelected(null);
-    void save(entries.filter((e) => e.uid !== uid));
+  const rows: RowHandlers = {
+    onRowPointerDown: (e, list, uid) =>
+      begin(e, () => {
+        const cur = selRef.current;
+        let uids: string[];
+        if (cur.list === list && cur.uids.has(uid)) uids = visibleOrder(list).filter((u) => cur.uids.has(u));
+        else {
+          // Dragging an unselected row drags just that row (and selects it), as in Windows.
+          uids = [uid];
+          setSel(selectOnly(list, uids));
+        }
+        const first = listEntries(modelRef.current, list).find((x) => x.uid === uids[0]);
+        return { kind: "tracks", list, uids, label: uids.length === 1 ? (first?.track.name ?? "1 track") : `${uids.length} tracks` };
+      }),
+    onRowClick: (e, list, uid) => {
+      if ((e.target as HTMLElement).closest("button, input, a")) return;
+      setSel((cur) => clickSelect(cur, list, visibleOrder(list), uid, { ctrl: e.ctrlKey || e.metaKey, shift: e.shiftKey }));
+      // Keep keyboard focus on the list so Alt+arrows, Ctrl+A and Esc work right away.
+      (e.currentTarget as HTMLElement).closest<HTMLElement>("ol[tabindex]")?.focus({ preventScroll: true });
+    },
+    onListKeyDown: (e, list) => {
+      if ((e.target as HTMLElement).closest("input, button")) return;
+      const cur = selRef.current;
+      if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown") && cur.list === list && cur.uids.size) {
+        e.preventDefault();
+        const uids = visibleOrder(list).filter((u) => cur.uids.has(u));
+        save(keyboardMove(modelRef.current, list, uids, e.key === "ArrowUp" ? -1 : 1));
+        requestAnimationFrame(() => document.getElementById(`set-row-${uids[0]}`)?.scrollIntoView({ block: "nearest" }));
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a") {
+        e.preventDefault();
+        setSel(selectOnly(list, visibleOrder(list)));
+      } else if (e.key === "Escape") setSel(emptySelection);
+    },
+    onRemove: (list, uid) => {
+      setSel((cur) => ({ ...cur, uids: new Set([...cur.uids].filter((u) => u !== uid)) }));
+      save(removeEntry(modelRef.current, list, uid));
+    },
+    dragging: new Set(drag?.payload.kind === "tracks" ? drag.payload.uids : []),
   };
 
+  const onGroupPointerDown = (e: React.PointerEvent, id: string) =>
+    begin(e, () => {
+      const g = findGroup(modelRef.current, id);
+      if (!g) return null;
+      const n = g.kind === "sublist" ? g.entries.length : modelRef.current.entries.filter((x) => x.section === id).length;
+      return { kind: "group", groupId: id, label: `${g.name.trim() || "Untitled list"} · ${n} track${n === 1 ? "" : "s"}` };
+    });
+
+  // -------------------------------------------------------------------------
+  // Set-level actions
+  // -------------------------------------------------------------------------
+
+  const hasSections = model.groups.some((g) => g.kind === "section");
   const doHarmonicSort = () => {
-    setUndo(entries);
+    setUndo(model);
     const sorted = harmonicSort(
       entries.map((e) => ({ ...e.track, entry: e })),
       direction,
     ).map((t) => t.entry);
-    void save(sorted);
+    save(withEntries(model, sorted));
   };
 
   const push = async () => {
@@ -238,6 +399,7 @@ export function SetPanel({
     setPushing(true);
     setMessage(null);
     try {
+      await saveChain.current;
       const d = await api<SetDetail>(`/api/sets/${setId}/push`, { body: {} });
       setDetail(d);
       setMessage("Pushed to Spotify. Open it there and switch on Mix to fine-tune the transitions.");
@@ -246,6 +408,34 @@ export function SetPanel({
     } finally {
       setPushing(false);
     }
+  };
+
+  const pushGroup = async (id: string) => {
+    if (setId == null) return;
+    setPushingGroup(id);
+    setListMessage(null);
+    try {
+      await saveChain.current; // the list's latest name and tracks must be on the server first
+      const d = await api<SetDetail>(`/api/sets/${setId}/groups/${id}/push`, { body: {} });
+      setDetail(d);
+      const pushed = d.groups.find((g) => g.id === id);
+      setModel((m) => ({
+        ...m,
+        groups: m.groups.map((g) => (g.id === id ? { ...g, spotifyPlaylistId: pushed?.spotifyPlaylistId ?? null } : g)),
+      }));
+      setListMessage(`Pushed as “${d.name} – ${pushed?.name ?? ""}”.`);
+    } catch (e) {
+      setListMessage((e as Error).message);
+    } finally {
+      setPushingGroup(null);
+    }
+  };
+
+  const askDelete = (id: string) => {
+    const g = findGroup(model, id);
+    if (!g) return;
+    if (g.entries.length === 0) save(deleteSublist(model, id, "discard"));
+    else setDeleting(id);
   };
 
   const rename = async (name: string) => {
@@ -262,34 +452,53 @@ export function SetPanel({
   };
 
   const suggestions = useMemo(() => {
-    if (!selectedEntry) return [];
+    if (!selectedEntry || wide) return [];
     const inSet = new Set(entries.map((e) => e.track.id));
     const pool = library.filter((t) => !inSet.has(t.id) && (t.bpm != null || t.key != null));
     return suggestNext(selectedEntry.track, pool, direction, 12);
-  }, [selectedEntry, entries, library, direction]);
+  }, [selectedEntry, entries, library, direction, wide]);
 
   const setTrackIds = entries.map((e) => e.track.id);
   const totalMs = entries.reduce((sum, e) => sum + e.track.durationMs, 0);
   const bpms = entries.map((e) => e.track.bpm).filter((b): b is number => b != null);
   const labels = entries.map((e) => `${e.track.name} – ${artistLine(e.track)}`);
+  const target = drag?.target ?? libDrop;
+  const draggingGroup = drag?.payload.kind === "group" ? drag.payload.groupId : null;
+  const deletingGroup = deleting ? findGroup(model, deleting) : undefined;
 
-  return (
-    <section
-      className={`panel set-panel ${dropIndex != null ? "drop-target" : ""}`}
-      onDragOver={onPanelDragOver}
-      onDragLeave={onPanelDragLeave}
-      onDrop={onPanelDrop}
-    >
+  // The set as blocks: single tracks, and sections (runs of tracks sharing a section).
+  const blocks: ({ kind: "row"; index: number } | { kind: "section"; group: Group; start: number; end: number })[] = [];
+  for (let i = 0; i < entries.length; ) {
+    const s = entries[i]!.section;
+    const group = s ? findGroup(model, s) : undefined;
+    if (s && group) {
+      const [start, end] = sectionRange(entries, s)!;
+      blocks.push({ kind: "section", group, start, end });
+      i = end;
+    } else blocks.push({ kind: "row", index: i++ });
+  }
+
+  const rowProps = (i: number, showTransition = true) => {
+    const e = entries[i]!;
+    return {
+      entry: e,
+      index: i,
+      previous: showTransition ? (entries[i - 1]?.track ?? null) : null,
+      selected: sel.list === SET && sel.uids.has(e.uid),
+      faded: rows.dragging.has(e.uid) || (draggingGroup != null && e.section === draggingGroup),
+      setTrackIds,
+      rows,
+    };
+  };
+
+  const setColumn = (
+    <div className="set-col" data-zone="set" data-scroll={wide ? "" : undefined}>
       <div className="panel-head">
         <h2>Set</h2>
         <div className="row gap">
           <select
             value={setId ?? ""}
-            onChange={(e) => {
-              setSelected(null);
-              setUndo(null);
-              setSetId(e.target.value ? Number(e.target.value) : null);
-            }}
+            onChange={(e) => setSetId(e.target.value ? Number(e.target.value) : null)}
             aria-label="Current set"
           >
             <option value="">– choose a set –</option>
@@ -341,13 +550,21 @@ export function SetPanel({
                 <option value="down">cool down</option>
               </select>
             </label>
-            <button onClick={doHarmonicSort} disabled={entries.length < 3} title="Keep the opener; order the rest for the smoothest key/tempo flow">
+            <button
+              onClick={doHarmonicSort}
+              disabled={entries.length < 3 || hasSections}
+              title={
+                hasSections
+                  ? "Ungroup the sections first: harmonic sort reorders every track"
+                  : "Keep the opener; order the rest for the smoothest key/tempo flow"
+              }
+            >
               ⇅ Harmonic sort
             </button>
             {undo && (
               <button
                 onClick={() => {
-                  void save(undo);
+                  save(undo);
                   setUndo(null);
                 }}
               >
@@ -377,28 +594,44 @@ export function SetPanel({
             <CurveChart title="BPM" values={entries.map((e) => e.track.bpm)} labels={labels} domain={null} />
           </div>
 
-          <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
-            <SortableContext items={entries.map((e) => e.uid)} strategy={verticalListSortingStrategy}>
-              <ol ref={listRef} className={`set-list ${dropIndex != null && dropIndex === entries.length ? "drop-end" : ""}`}>
-                {entries.map((e, i) => (
-                  <SetRow
-                    key={e.uid}
-                    entry={e}
-                    index={i}
-                    previous={entries[i - 1]?.track ?? null}
-                    selected={selectedEntry?.uid === e.uid}
-                    dropBefore={dropIndex === i}
-                    setTrackIds={setTrackIds}
-                    onSelect={() => setSelected(e.uid)}
-                    onRemove={() => remove(e.uid)}
-                  />
-                ))}
-              </ol>
-            </SortableContext>
-          </DndContext>
-          {entries.length === 0 && <div className="empty">Empty set: add tracks from the library with +, or drag them here.</div>}
+          <ol
+            ref={listRef}
+            className="set-list"
+            data-list={SET}
+            data-count={entries.length}
+            tabIndex={0}
+            aria-label="Tracks in the set"
+            onKeyDown={(e) => rows.onListKeyDown(e, SET)}
+          >
+            {blocks.map((b) =>
+              b.kind === "row" ? (
+                <SetRow key={entries[b.index]!.uid} {...rowProps(b.index)} />
+              ) : (
+                <SectionBlock
+                  key={b.group.id}
+                  group={b.group}
+                  start={b.start}
+                  end={b.end}
+                  entries={entries}
+                  setTrackIds={setTrackIds}
+                  dropInto={target?.kind === "list" && target.list === SET && target.section === b.group.id}
+                  faded={draggingGroup === b.group.id}
+                  rowProps={rowProps}
+                  onGroupPointerDown={onGroupPointerDown}
+                  onRename={(name) => save(updateGroup(model, b.group.id, { name }))}
+                  onToggle={() => save(updateGroup(model, b.group.id, { collapsed: !b.group.collapsed }))}
+                  onUngroup={() => save(ungroup(model, b.group.id))}
+                />
+              ),
+            )}
+          </ol>
+          {entries.length === 0 && (
+            <div className="empty">
+              Empty set: add tracks from the library with +, or drag them here{wide ? " (or back from a sublist)" : ""}.
+            </div>
+          )}
 
-          {selectedEntry && (
+          {!wide && selectedEntry && (
             <div className="suggestions">
               <h3>
                 Suggested after <em>{selectedEntry.track.name}</em>
@@ -427,76 +660,136 @@ export function SetPanel({
           )}
         </>
       )}
+    </div>
+  );
+
+  return (
+    <section
+      className={`panel set-panel ${wide ? "wide" : ""} ${libDrop ? "drop-target" : ""}`}
+      data-scroll={wide ? undefined : ""}
+      onDragOver={onPanelDragOver}
+      onDragLeave={onPanelDragLeave}
+      onDrop={onPanelDrop}
+    >
+      {setColumn}
+      {wide && detail && (
+        <Sublists
+          lists={lists}
+          setName={detail.name}
+          sel={sel}
+          rows={rows}
+          newActive={target?.kind === "new"}
+          draggingGroup={draggingGroup}
+          pushingId={pushingGroup}
+          focusGroup={focusGroup}
+          message={listMessage}
+          onNew={() => {
+            const id = newGroupId();
+            setFocusGroup(id);
+            save(createSublist(model, id));
+          }}
+          onGroupPointerDown={onGroupPointerDown}
+          onRename={(id, name) => save(updateGroup(model, id, { name }))}
+          onPush={(id) => void pushGroup(id)}
+          onDelete={askDelete}
+        />
+      )}
+
+      {/* While dragging: a badge under the pointer, and a line where the drop would land. */}
+      {drag && (
+        <div className="drag-badge live" style={{ left: drag.x + 14, top: drag.y + 10 }} aria-hidden>
+          {drag.payload.label}
+        </div>
+      )}
+      {target?.line && <div className="drop-line" style={target.line} aria-hidden />}
+
+      {deletingGroup && (
+        <DeleteSublistDialog
+          group={deletingGroup}
+          onChoose={(choice) => {
+            if (choice !== "cancel") save(deleteSublist(model, deletingGroup.id, choice));
+            setDeleting(null);
+          }}
+        />
+      )}
     </section>
   );
 }
 
-function SetRow({
-  entry,
-  index,
-  previous,
-  selected,
-  dropBefore,
-  setTrackIds,
-  onSelect,
-  onRemove,
-}: {
+// ---------------------------------------------------------------------------
+// Hit-testing helpers
+// ---------------------------------------------------------------------------
+
+/** The insertion index for pointer height `y` in a list: before the first row whose middle is below it. */
+function rowIndexAt(zone: HTMLElement, y: number): number {
+  for (const row of zone.querySelectorAll<HTMLElement>("[data-row]")) {
+    const r = row.getBoundingClientRect();
+    if (y < r.top + r.height / 2) return Number(row.dataset.index);
+  }
+  return Number(zone.dataset.count ?? 0);
+}
+
+/** Where to draw the insertion line for `index` (viewport coordinates). */
+function lineAt(zone: HTMLElement, index: number, section: string | null): { top: number; left: number; width: number } {
+  const zr = zone.getBoundingClientRect();
+  const rowsEls = [...zone.querySelectorAll<HTMLElement>("[data-row]")];
+  const row = rowsEls.find((r) => Number(r.dataset.index) === index);
+  if (row) {
+    // Landing just before a section (not inside it): draw above the whole section box.
+    const box = row.closest<HTMLElement>(".section-box");
+    const target = box && !section && box.querySelector("[data-row]") === row ? box : row;
+    return { top: target.getBoundingClientRect().top - 4, left: zr.left, width: zr.width };
+  }
+  const last = rowsEls.at(-1);
+  if (last) {
+    // After the last row; outside a section that ends the list, below its box.
+    const box = last.closest<HTMLElement>(".section-box");
+    const target = box && !section ? box : last;
+    return { top: target.getBoundingClientRect().bottom + 2, left: zr.left, width: zr.width };
+  }
+  const empty = zone.querySelector<HTMLElement>(".sublist-empty") ?? zone;
+  return { top: empty.getBoundingClientRect().top + 2, left: zr.left, width: zr.width };
+}
+
+// ---------------------------------------------------------------------------
+// Rows and sections
+// ---------------------------------------------------------------------------
+
+interface SetRowProps {
   entry: Entry;
   index: number;
+  /** The track before this one, to show the transition into it (null: none shown). */
   previous: TrackView | null;
   selected: boolean;
-  /** Draw the insertion line above this row (library tracks are being dragged here). */
-  dropBefore: boolean;
-  /** The whole set's track IDs, so playback continues through the set. */
+  faded: boolean;
   setTrackIds: string[];
-  onSelect: () => void;
-  onRemove: () => void;
-}) {
-  const { attributes, listeners, setNodeRef, transform, transition: dndTransition, isDragging } = useSortable({ id: entry.uid });
+  rows: RowHandlers;
+}
+
+function SetRow({ entry, index, previous, selected, faded, setTrackIds, rows }: SetRowProps) {
   const t = entry.track;
   const player = usePlayer();
   const playTrack = usePlayTrack();
   const playing = player.now?.trackId === t.id;
-  // Drag to reorder from anywhere on the row with the mouse (dnd-kit waits for
-  // 4 px of movement, so a plain click still selects and buttons still work).
-  // The keyboard handler stays on the ⠿ handle: on the row it would also catch
-  // Enter/Space pressed on the ▶ and × buttons.
-  const { onPointerDown, onKeyDown } = (listeners ?? {}) as {
-    onPointerDown?: React.PointerEventHandler;
-    onKeyDown?: React.KeyboardEventHandler;
-  };
   return (
     <li
-      ref={setNodeRef}
-      style={{ transform: CSS.Transform.toString(transform), transition: dndTransition }}
-      className={`set-item ${selected ? "selected" : ""} ${isDragging ? "dragging" : ""} ${dropBefore ? "drop-before" : ""} ${playing ? "playing" : ""}`}
+      className={["set-item", selected && "selected", faded && "being-dragged", playing && "playing"].filter(Boolean).join(" ")}
     >
-      {previous && (
-        <TransitionInfo t={transition(previous, t)}>
-          <button
-            className="link preview"
-            disabled={player.phase !== "ready"}
-            title={`Play the last ${PREVIEW_LEAD_MS / 1000} seconds of ${previous.name}, then into ${t.name}`}
-            onClick={() =>
-              // Start the previous track near its end; Spotify then continues into this one.
-              void player.play(setTrackIds, index - 1, Math.max(0, previous.durationMs - PREVIEW_LEAD_MS))
-            }
-          >
-            ▶ Preview mix
-          </button>
-        </TransitionInfo>
-      )}
+      {previous && <TransitionLine previous={previous} track={t} index={index} setTrackIds={setTrackIds} />}
       <div
         className="set-track"
-        onClick={onSelect}
-        onPointerDown={onPointerDown}
+        id={`set-row-${entry.uid}`}
+        data-row=""
+        data-index={index}
+        onPointerDown={(e) => rows.onRowPointerDown(e, SET, entry.uid)}
+        onClick={(e) => rows.onRowClick(e, SET, entry.uid)}
         onDoubleClick={(e) => {
           // Double-click = the ▶ button (but not on the buttons themselves).
           if (!(e.target as HTMLElement).closest("button")) playTrack(setTrackIds, index);
         }}
-        title="Drag to reorder · double-click to play"
+        title="Drag to move · Shift/Ctrl+click to select several · double-click to play"
       >
-        <span className="handle" {...attributes} onKeyDown={onKeyDown} aria-label={`Drag to reorder ${t.name}`}>
+        <span className="handle" aria-hidden>
           ⠿
         </span>
         <PlayButton trackIds={setTrackIds} index={index} label={t.name} />
@@ -511,16 +804,117 @@ function SetRow({
           {t.bpm != null ? t.bpm.toFixed(t.bpm % 1 ? 1 : 0) : "–"}
         </span>
         <EnergyMeter value={t.energy} compact />
-        <button
-          className="remove"
-          onClick={(ev) => {
-            ev.stopPropagation();
-            onRemove();
-          }}
-          aria-label={`Remove ${t.name} from set`}
-        >
+        <button className="remove" onClick={() => rows.onRemove(SET, entry.uid)} aria-label={`Remove ${t.name} from set`}>
           ×
         </button>
+      </div>
+    </li>
+  );
+}
+
+/** The verdict line between two set tracks, with "▶ Preview mix". */
+function TransitionLine({
+  previous,
+  track,
+  index,
+  setTrackIds,
+}: {
+  previous: TrackView;
+  track: TrackView;
+  index: number;
+  setTrackIds: string[];
+}) {
+  const player = usePlayer();
+  return (
+    <TransitionInfo t={transition(previous, track)}>
+      <button
+        className="link preview"
+        disabled={player.phase !== "ready"}
+        title={`Play the last ${PREVIEW_LEAD_MS / 1000} seconds of ${previous.name}, then into ${track.name}`}
+        onClick={() =>
+          // Start the previous track near its end; Spotify then continues into this one.
+          void player.play(setTrackIds, index - 1, Math.max(0, previous.durationMs - PREVIEW_LEAD_MS))
+        }
+      >
+        ▶ Preview mix
+      </button>
+    </TransitionInfo>
+  );
+}
+
+/**
+ * A section: a named block of set tracks (a sublist dragged into the set).
+ * Drag it by its header to move the whole block; collapse it to save room.
+ */
+function SectionBlock({
+  group,
+  start,
+  end,
+  entries,
+  setTrackIds,
+  dropInto,
+  faded,
+  rowProps,
+  onGroupPointerDown,
+  onRename,
+  onToggle,
+  onUngroup,
+}: {
+  group: Group;
+  start: number;
+  end: number;
+  entries: Entry[];
+  setTrackIds: string[];
+  /** Tracks being dragged would join this section. */
+  dropInto: boolean;
+  faded: boolean;
+  rowProps: (i: number, showTransition?: boolean) => SetRowProps;
+  onGroupPointerDown: (e: React.PointerEvent, id: string) => void;
+  onRename: (name: string) => void;
+  onToggle: () => void;
+  onUngroup: () => void;
+}) {
+  const n = end - start;
+  const total = entries.slice(start, end).reduce((sum, e) => sum + e.track.durationMs, 0);
+  const previous = entries[start - 1]?.track;
+  const first = entries[start]!.track;
+  return (
+    <li className={`section-item ${faded ? "being-dragged" : ""}`}>
+      {previous && <TransitionLine previous={previous} track={first} index={start} setTrackIds={setTrackIds} />}
+      <div
+        className={`section-box ${group.collapsed ? "collapsed" : ""} ${dropInto ? "drop-into" : ""}`}
+        // Expanded: tracks can be dropped into it. Collapsed: it acts as one row (drops go before or after it).
+        {...(group.collapsed ? { "data-row": "", "data-index": start } : { "data-section": group.id })}
+      >
+        <div className="section-head" data-section-head="" onPointerDown={(e) => onGroupPointerDown(e, group.id)}>
+          <span className="handle" title="Drag to move the whole section; drag it to Sublists to make it a list again">
+            ⠿
+          </span>
+          <button
+            className="collapse"
+            onClick={onToggle}
+            aria-expanded={!group.collapsed}
+            aria-label={group.collapsed ? "Expand section" : "Collapse section"}
+          >
+            {group.collapsed ? "▸" : "▾"}
+          </button>
+          <GroupName value={group.name} placeholder="Untitled section" onSave={onRename} />
+          <span className="muted small-text nowrap">
+            section · {n} track{n === 1 ? "" : "s"} · {formatDuration(total)}
+            {group.collapsed && ` · #${start + 1}–${end}`}
+          </span>
+          <button className="small" onClick={onUngroup} title="Turn the section back into plain set tracks">
+            Ungroup
+          </button>
+        </div>
+        {!group.collapsed && (
+          <ol className="section-rows">
+            {Array.from({ length: n }, (_, k) => (
+              // The transition into the first track is drawn above the box, so skip it here.
+              <SetRow key={entries[start + k]!.uid} {...rowProps(start + k, k > 0)} />
+            ))}
+          </ol>
+        )}
       </div>
     </li>
   );

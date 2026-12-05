@@ -90,7 +90,37 @@ db.exec(`
     track_id TEXT NOT NULL REFERENCES tracks(id),
     PRIMARY KEY (set_id, position)
   );
+
+  -- Groups of tracks belonging to a set. A group is either
+  --   'sublist': a list beside the set (its tracks are in group_tracks), or
+  --   'section': a named block inside the set (its tracks stay in set_tracks,
+  --              marked with set_tracks.section_id, so the set is still one
+  --              flat, playable, pushable order).
+  -- Dragging a sublist into the set turns it into a section and back.
+  CREATE TABLE IF NOT EXISTS set_groups (
+    id TEXT PRIMARY KEY,              -- made by the browser (a random UUID)
+    set_id INTEGER NOT NULL REFERENCES sets(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL CHECK (kind IN ('sublist', 'section')),
+    name TEXT NOT NULL DEFAULT '',
+    position INTEGER NOT NULL,        -- order of the sublists on screen
+    collapsed INTEGER NOT NULL DEFAULT 0,
+    spotify_playlist_id TEXT,         -- set once a sublist is pushed
+    pushed_at TEXT
+  );
+
+  CREATE TABLE IF NOT EXISTS group_tracks (
+    group_id TEXT NOT NULL REFERENCES set_groups(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL,
+    track_id TEXT NOT NULL REFERENCES tracks(id),
+    PRIMARY KEY (group_id, position)
+  );
 `);
+
+// Databases created before sections existed lack set_tracks.section_id.
+const setTrackColumns = db.prepare("PRAGMA table_info(set_tracks)").all() as { name: string }[];
+if (!setTrackColumns.some((c) => c.name === "section_id")) {
+  db.exec("ALTER TABLE set_tracks ADD COLUMN section_id TEXT");
+}
 
 /** Run `fn` inside a transaction: either every write lands, or none do. */
 export function tx<T>(fn: () => T): T {

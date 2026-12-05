@@ -90,6 +90,25 @@ export interface SetDetail {
   spotifyPlaylistId: string | null;
   pushedAt: string | null;
   updatedAt: string;
+  /** The set in play order, sections included. */
+  tracks: TrackView[];
+  /** For each entry of `tracks`: the section it belongs to, or null. */
+  sectionIds: (string | null)[];
+  /** Sublists (in screen order) and sections. */
+  groups: SetGroup[];
+}
+
+/**
+ * A group of tracks belonging to a set: a sublist beside the set, or a
+ * section inside it (whose tracks are in SetDetail.tracks, marked by sectionIds).
+ */
+export interface SetGroup {
+  id: string;
+  kind: "sublist" | "section";
+  name: string;
+  collapsed: boolean;
+  spotifyPlaylistId: string | null;
+  /** A sublist's tracks; always empty for a section. */
   tracks: TrackView[];
 }
 

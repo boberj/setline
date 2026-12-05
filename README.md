@@ -50,9 +50,12 @@ sources disagree, for example one says 124 BPM and another says 62 (half-time).
   unselected track carries just that one. A multi-track drag skips tracks
   already in the set; a single track is added even if it's there.
 - **Set builder:** add tracks with **+** or a double-click in the library.
-  Reorder the set by dragging a track from anywhere on its row (or, from the
-  keyboard, focus its ⠿ handle and use Space and the arrow keys). Double-click
-  a set track to play it. New tracks go in after the selected set track. Between every pair of tracks the app shows a verdict:
+  Set tracks use the same click, Ctrl+click and Shift+click selection as the
+  library. Reorder by dragging a track from anywhere on its row; dragging a
+  selected track moves the whole selection. From the keyboard, **Alt+↑/↓**
+  moves the selected tracks one step, Ctrl+A selects all and Esc clears.
+  Double-click a set track to play it. New tracks go in after the selected set
+  track. Between every pair of tracks the app shows a verdict:
   - **Smooth:** same key, or a neighbour on the Camelot wheel, at a similar tempo.
   - **Workable:** an energy-boost key change, a diagonal move, or a bigger tempo jump.
   - **Rough:** the keys clash, or the tempo change is too big.
@@ -62,7 +65,33 @@ sources disagree, for example one says 124 BPM and another says 62 (half-time).
   it well. You can steer the ranking with an energy plan: build up, hold
   steady, or cool down.
 - **Harmonic sort:** keeps your opening track and reorders the rest for the
-  smoothest flow. It can be undone.
+  smoothest flow. It can be undone. It's turned off while the set has sections, because it
+  would have to break them up.
+- **Full-width set and sublists:** press **Hide library** (top bar) and the
+  set takes the left half of the screen, with a **Sublists** area on the right.
+  The choice is remembered. Sublists are side lists for tracks you've taken out
+  of the set: alternatives, maybes, a closing run. They're saved with the set.
+  - **Create a list:** drag one or more set tracks onto **+ New sublist**. They
+    leave the set and start a new, unnamed list whose name field is ready for
+    typing. Clicking the button makes an empty list.
+  - **Move tracks:** drag tracks from the set into any list, between lists, or
+    back into the set. A move never copies: tracks always leave where they
+    were. Drag a list by its header (⠿) to reorder the lists.
+  - **Push a list:** **⇡ Push** saves the list as its own Spotify playlist,
+    named "<set name> – <list name>", and **⇡ Update** refreshes it later. A
+    list must have a name and at least one track first.
+  - **Delete a list:** an empty list goes at once. A list with tracks asks
+    whether to move them back to the end of the set or delete them too (they
+    stay in your library either way).
+  - **Sections:** drag a list by its header into the set and it becomes a
+    section, a named block of tracks inside the set. Drag the section's header
+    to move it as one block, press ▾ to collapse it to one line, **Ungroup** to
+    turn its tracks into plain set tracks, or drag it back to the Sublists area
+    to make it a list again. Tracks dropped between two tracks of a section
+    join it. Sections are part of the set: they're played and pushed with it,
+    and don't get a playlist of their own.
+
+  Suggest next is hidden in this view, to leave the space for the lists.
 - **Playback in the browser** (Spotify's Web Playback SDK, Premium only):
   press **▶** on a set track (or double-click it) to play the set from there;
   on the track that's already playing it pauses or resumes. **⏭** carries on
@@ -211,6 +240,8 @@ In that mode, open <http://127.0.0.1:8888>.
 4. Build the set. Add tracks, drag them into order, use **Suggest next** and
    **Harmonic sort**, and watch the transition verdicts and curves. Listen to
    the risky transitions with **▶ Preview mix**.
+   To compare alternatives, hide the library and park tracks in sublists, then
+   drag back the ones you want, or drop a whole list into the set as a section.
 5. Press **⇡ Push to Spotify**, then open the playlist in Spotify and mix.
 
 ## Limits that come from Spotify, not the app
@@ -243,9 +274,13 @@ src/server/screenshots.ts Screenshot reading: shared prompt, Claude reader, trac
 src/server/ollama.ts      Screenshot reading with a local Ollama model
 src/server/db.ts          SQLite schema and the source-priority logic
 src/server/sets.ts        Set storage and pushing
-src/web/                  React UI (Library, SetPanel, ScreenshotImport, CurveChart, PlayerBar)
+src/web/                  React UI (Library, SetPanel, Sublists, ScreenshotImport, CurveChart, PlayerBar)
+src/web/setModel.ts       The set, its sublists and sections as data, and every edit (pure functions)
+src/web/useRowDrag.ts     Pointer dragging for set rows, sublist rows and whole lists/sections
+src/web/rowSelection.ts   Click/Ctrl/Shift selection for the set and the sublists
 src/web/player.tsx        Web Playback SDK wrapper: device, play/pause/seek, current track
 test/music.test.ts        Unit tests for the music logic
+test/setModel.test.ts     Unit tests for moving tracks, lists and sections
 ```
 
 Your data lives in `data/dj.sqlite`. Back it up to keep your manual edits and

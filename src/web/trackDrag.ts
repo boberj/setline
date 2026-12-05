@@ -2,8 +2,8 @@ import type { TrackView } from "../shared/types";
 
 /**
  * Dragging tracks from the library into the set uses the browser's native
- * drag and drop (the set list's own reordering uses dnd-kit, which works with
- * pointer events, so the two don't interfere).
+ * drag and drop. (Moving rows within the set and its sublists uses pointer
+ * events instead, see useRowDrag.ts, so the two don't interfere.)
  *
  * The browser only reveals a drag's *data* on drop, not while hovering, so we
  * mark the drag with our own MIME type (to know it's ours during hover) and

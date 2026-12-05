@@ -9,7 +9,7 @@ import { db, getTrackViews, libraryTrackIds, playlistTrackIds, setTrackAttrs } f
 import { lookupProgress, startLookup } from "./lookup";
 import { ollamaStatus } from "./ollama";
 import { extractFromScreenshots } from "./screenshots";
-import { createSet, deleteSet, getSet, listSets, pushSet, updateSet } from "./sets";
+import { createSet, deleteSet, getSet, listSets, pushGroup, pushSet, updateSet } from "./sets";
 import {
   buildLoginUrl,
   currentUser,
@@ -258,7 +258,23 @@ app.get("/api/sets/:id", (req, res) => {
 
 app.put("/api/sets/:id", (req, res) => {
   const body = parse(
-    z.object({ name: z.string().min(1).optional(), description: z.string().optional(), trackIds: z.array(z.string()).optional() }),
+    z.object({
+      name: z.string().min(1).optional(),
+      description: z.string().optional(),
+      trackIds: z.array(z.string()).optional(),
+      sectionIds: z.array(z.string().nullable()).optional(),
+      groups: z
+        .array(
+          z.object({
+            id: z.string().min(1).max(64),
+            kind: z.enum(["sublist", "section"]),
+            name: z.string().max(200),
+            collapsed: z.boolean(),
+            trackIds: z.array(z.string()),
+          }),
+        )
+        .optional(),
+    }),
     req.body,
   );
   const set = updateSet(Number(req.params.id), body);
@@ -269,6 +285,10 @@ app.put("/api/sets/:id", (req, res) => {
 app.delete("/api/sets/:id", (req, res) => {
   deleteSet(Number(req.params.id));
   res.json({ ok: true });
+});
+
+app.post("/api/sets/:id/groups/:groupId/push", async (req, res) => {
+  res.json(await pushGroup(Number(req.params.id), String(req.params.groupId)));
 });
 
 app.post("/api/sets/:id/push", async (req, res) => {
