@@ -492,14 +492,14 @@ function SetRow({
         onPointerDown={onPointerDown}
         onDoubleClick={(e) => {
           // Double-click = the ▶ button (but not on the buttons themselves).
-          if (!(e.target as HTMLElement).closest("button")) playTrack(setTrackIds, index, t.durationMs);
+          if (!(e.target as HTMLElement).closest("button")) playTrack(setTrackIds, index);
         }}
         title="Drag to reorder · double-click to play"
       >
         <span className="handle" {...attributes} onKeyDown={onKeyDown} aria-label={`Drag to reorder ${t.name}`}>
           ⠿
         </span>
-        <PlayButton trackIds={setTrackIds} index={index} durationMs={t.durationMs} label={t.name} />
+        <PlayButton trackIds={setTrackIds} index={index} label={t.name} />
         <span className="pos">{index + 1}</span>
         {t.imageUrl ? <img src={t.imageUrl} alt="" width={32} height={32} /> : <span className="img-ph" />}
         <span className="set-title">

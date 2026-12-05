@@ -1,17 +1,17 @@
 import { formatDuration } from "../../shared/music";
-import { cueInFor, useLivePosition, usePlayer } from "../player";
+import { useLivePosition, usePlayer } from "../player";
 
 /**
  * What ▶ and a double-click on a track do: if that track is the one loaded,
- * pause/resume it; otherwise play the list from that track, starting one
- * minute in (see CUE_IN_MS). The rest of the list follows, so ⏭ moves on.
+ * pause/resume it; otherwise play the list from the start of that track.
+ * The rest of the list follows, so ⏭ moves on.
  */
 export function usePlayTrack() {
   const player = usePlayer();
-  return (trackIds: string[], index: number, durationMs: number) => {
+  return (trackIds: string[], index: number) => {
     if (player.phase !== "ready") return;
     if (player.now?.trackId === trackIds[index]) player.toggle();
-    else void player.play(trackIds, index, cueInFor(durationMs));
+    else void player.play(trackIds, index);
   };
 }
 
@@ -22,12 +22,10 @@ export function usePlayTrack() {
 export function PlayButton({
   trackIds,
   index,
-  durationMs,
   label,
 }: {
   trackIds: string[];
   index: number;
-  durationMs: number;
   label: string;
 }) {
   const player = usePlayer();
@@ -44,7 +42,7 @@ export function PlayButton({
       aria-label={playing ? `Pause ${label}` : `Play ${label}`}
       onClick={(e) => {
         e.stopPropagation(); // don't also select the row
-        playTrack(trackIds, index, durationMs);
+        playTrack(trackIds, index);
       }}
     >
       {playing ? "❚❚" : "▶"}

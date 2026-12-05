@@ -428,7 +428,7 @@ export function Library({
                     +
                   </button>
                   {/* Plays the visible list from here, so ⏭ moves on to the next row. */}
-                  <PlayButton trackIds={visibleIds} index={i} durationMs={t.durationMs} label={t.name} />
+                  <PlayButton trackIds={visibleIds} index={i} label={t.name} />
                 </td>
                 <td className="title-cell">
                   {t.name}

@@ -64,11 +64,9 @@ sources disagree, for example one says 124 BPM and another says 62 (half-time).
 - **Harmonic sort:** keeps your opening track and reorders the rest for the
   smoothest flow. It can be undone.
 - **Playback in the browser** (Spotify's Web Playback SDK, Premium only):
-  press **▶** on a set track (or double-click it) to play the set from there.
-  A newly started track begins **one minute in**, past the intro, so you hear
-  its body straight away; pressing ▶ on the track that's already playing just
-  pauses or resumes it. **⏭** carries on through the set (Spotify starts those
-  tracks from the beginning). **▶** on a library row plays the list shown from that row.
+  press **▶** on a set track (or double-click it) to play the set from there;
+  on the track that's already playing it pauses or resumes. **⏭** carries on
+  through the set. **▶** on a library row plays the list shown from that row.
   Hover a set track and press **▶ Preview mix** on its transition line to hear
   the last 30 seconds of the previous track run into it. The player bar at the
   bottom has pause, skip, seek and volume, and the playing track is

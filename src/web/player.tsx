@@ -28,14 +28,6 @@ const VOLUME_KEY = "playerVolume";
 /** How far before the end of the outgoing track a transition preview starts. */
 export const PREVIEW_LEAD_MS = 30_000;
 
-/**
- * Where a track starts when you press ▶ (or double-click it): one minute in,
- * past the DJ-friendly intro, so you hear the body of the track right away.
- * Very short tracks start earlier, so there's always something left to hear.
- */
-export const CUE_IN_MS = 60_000;
-export const cueInFor = (durationMs: number) => Math.max(0, Math.min(CUE_IN_MS, durationMs - 30_000));
-
 export interface NowPlaying {
   /** The Spotify track ID as we know it (the original ID if Spotify relinked the track). */
   trackId: string | null;
