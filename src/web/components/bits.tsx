@@ -56,7 +56,8 @@ export function sourcesTooltip(track: TrackView, field: "bpm" | "key" | "energy"
  * Transition verdict between two neighbouring tracks: a status colour, but
  * always with an icon and a text label so it reads without colour too.
  */
-export function TransitionInfo({ t }: { t: Transition }) {
+/** The verdict line between two set tracks. `children` (e.g. a preview button) go at the end. */
+export function TransitionInfo({ t, children }: { t: Transition; children?: React.ReactNode }) {
   const icon = { good: "✓", ok: "~", bad: "✕", unknown: "?" }[t.verdict];
   const parts = [
     t.key?.label ?? "key ?",
@@ -70,6 +71,7 @@ export function TransitionInfo({ t }: { t: Transition }) {
       </span>
       <span className="verdict-word">{{ good: "Smooth", ok: "Workable", bad: "Rough", unknown: "Unknown" }[t.verdict]}</span>
       <span className="muted"> · {parts.join(" · ")}</span>
+      {children}
     </div>
   );
 }

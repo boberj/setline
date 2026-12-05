@@ -1,0 +1,130 @@
+import { formatDuration } from "../../shared/music";
+import { useLivePosition, usePlayer } from "../player";
+
+/**
+ * A ▶ button for a track in a list. Clicking it plays the list from this
+ * track, so ⏭ continues through the list (the rest of the set, or the rest of
+ * the visible library). On the track that's currently loaded it becomes
+ * play/pause instead, so it never restarts the song you're listening to.
+ */
+export function PlayButton({ trackIds, index, label }: { trackIds: string[]; index: number; label: string }) {
+  const player = usePlayer();
+  const id = trackIds[index];
+  const isCurrent = player.now?.trackId === id;
+  const playing = isCurrent && !player.now!.paused;
+  const ready = player.phase === "ready";
+  return (
+    <button
+      className={`play ${isCurrent ? "current" : ""}`}
+      disabled={!ready}
+      title={ready ? (playing ? `Pause ${label}` : `Play ${label}`) : "Player not ready (see the player bar)"}
+      aria-label={playing ? `Pause ${label}` : `Play ${label}`}
+      onClick={(e) => {
+        e.stopPropagation(); // don't also select the row
+        if (isCurrent) player.toggle();
+        else void player.play(trackIds, index);
+      }}
+    >
+      {playing ? "❚❚" : "▶"}
+    </button>
+  );
+}
+
+/**
+ * The player bar at the bottom of the window. Without the playback
+ * permissions (logins from before playback existed) it offers a re-login.
+ */
+export function PlayerBar({ hasScopes }: { hasScopes: boolean }) {
+  if (!hasScopes) {
+    return (
+      <div className="player-bar">
+        <span className="muted">
+          Playback needs extra Spotify permissions that this login doesn't have yet.
+        </span>
+        <a className="button" href={`/auth/login?return=${encodeURIComponent(location.origin + "/")}`}>
+          Log in again to enable playback
+        </a>
+      </div>
+    );
+  }
+  return <ConnectedBar />;
+}
+
+function ConnectedBar() {
+  const player = usePlayer();
+  const { now } = player;
+  const position = useLivePosition(now);
+  const ready = player.phase === "ready";
+
+  return (
+    <div className="player-bar" aria-label="Player">
+      <div className="now-playing">
+        {now?.imageUrl ? <img src={now.imageUrl} alt="" width={40} height={40} /> : <span className="img-ph big" />}
+        <div className="np-text">
+          {now ? (
+            <>
+              <div className="np-title">{now.name}</div>
+              <div className="muted">{now.artists}</div>
+            </>
+          ) : (
+            <div className="muted">
+              {player.phase === "connecting" && "Connecting the Spotify player…"}
+              {player.phase === "ready" && "Press ▶ on a track to play it here."}
+              {player.phase === "error" && "Playback unavailable"}
+            </div>
+          )}
+        </div>
+      </div>
+
+      <div className="transport">
+        <button onClick={player.previous} disabled={!ready || !now} aria-label="Previous track" title="Previous track">
+          ⏮
+        </button>
+        <button
+          className="primary round"
+          onClick={player.toggle}
+          disabled={!ready || !now}
+          aria-label={now && !now.paused ? "Pause" : "Play"}
+        >
+          {now && !now.paused ? "❚❚" : "▶"}
+        </button>
+        <button onClick={player.next} disabled={!ready || !now} aria-label="Next track" title="Next track">
+          ⏭
+        </button>
+        <span className="time num">{formatDuration(position)}</span>
+        <input
+          type="range"
+          className="seek"
+          min={0}
+          max={now?.durationMs || 1}
+          step={1000}
+          value={position}
+          disabled={!ready || !now}
+          onChange={(e) => player.seek(Number(e.target.value))}
+          aria-label="Position in track"
+        />
+        <span className="time num">{now ? `-${formatDuration(Math.max(0, now.durationMs - position))}` : "0:00"}</span>
+      </div>
+
+      <div className="player-side">
+        {player.message && (
+          <span className={player.phase === "error" ? "player-msg error" : "player-msg"} role="status">
+            {player.message}
+          </span>
+        )}
+        <label className="volume" title="Volume">
+          <span aria-hidden>🔊</span>
+          <input
+            type="range"
+            min={0}
+            max={1}
+            step={0.05}
+            value={player.volume}
+            onChange={(e) => player.setVolume(Number(e.target.value))}
+            aria-label="Volume"
+          />
+        </label>
+      </div>
+    </div>
+  );
+}

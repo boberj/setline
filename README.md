@@ -61,6 +61,14 @@ sources disagree, for example one says 124 BPM and another says 62 (half-time).
   steady, or cool down.
 - **Harmonic sort:** keeps your opening track and reorders the rest for the
   smoothest flow. It can be undone.
+- **Playback in the browser** (Spotify's Web Playback SDK, Premium only):
+  press **▶** on a set track to play the set from there; **⏭** carries on
+  through the set. **▶** on a library row plays the list shown from that row.
+  Hover a set track and press **▶ Preview mix** on its transition line to hear
+  the last 30 seconds of the previous track run into it. The player bar at the
+  bottom has pause, skip, seek and volume, and the playing track is
+  highlighted in both lists. Setline also shows up as a device called
+  "Setline" in Spotify's device menu, and your keyboard's media keys work.
 - **Push to Spotify:** saves the set as a private playlist, or updates the one
   pushed earlier. Open it in Spotify, turn on Mix, and fine-tune the
   transitions there.
@@ -88,7 +96,9 @@ sources disagree, for example one says 124 BPM and another says 62 (half-time).
    ```
 
    Spotify does not accept `localhost`, so use `127.0.0.1` everywhere.
-4. Under **Which API/SDKs are you planning to use?**, tick **Web API**, then save.
+4. Under **Which API/SDKs are you planning to use?**, tick **Web API** and
+   **Web Playback SDK**, then save. (On an existing app, add Web Playback SDK
+   under **Settings → Edit**.)
 5. Open the app's **Settings** and copy the **Client ID**. You don't need the
    client secret: the app logs in with the PKCE flow, which works without one.
 
@@ -196,7 +206,8 @@ In that mode, open <http://127.0.0.1:8888>.
    Then go to **Screenshot import**, pick the same playlist, and paste or drop
    the screenshots. Review the rows and save.
 4. Build the set. Add tracks, drag them into order, use **Suggest next** and
-   **Harmonic sort**, and watch the transition verdicts and curves.
+   **Harmonic sort**, and watch the transition verdicts and curves. Listen to
+   the risky transitions with **▶ Preview mix**.
 5. Press **⇡ Push to Spotify**, then open the playlist in Spotify and mix.
 
 ## Limits that come from Spotify, not the app
@@ -209,8 +220,13 @@ In that mode, open <http://127.0.0.1:8888>.
 - **Development Mode quotas are per developer account**, shared across all your
   apps. Large syncs can hit them; the app waits when Spotify says so, or tells
   you to try later.
-- Spotify's audio can't be loaded into DJ software. This app plans sets; you
-  play them in Spotify, with Mix mode for transitions.
+- Spotify's audio can't be loaded into DJ software, and the Web Playback SDK
+  plays one track after another, without beatmatching or crossfades. Setline
+  is for planning and listening; for real transitions, push the set and use
+  Mix mode in Spotify.
+- **Playback needs a browser with DRM support** (Chrome, Edge, Firefox or
+  Safari). Spotify's SDK terms also rule out commercial use without their
+  approval; personal use is fine.
 
 ## Project layout
 
@@ -224,7 +240,8 @@ src/server/screenshots.ts Screenshot reading: shared prompt, Claude reader, trac
 src/server/ollama.ts      Screenshot reading with a local Ollama model
 src/server/db.ts          SQLite schema and the source-priority logic
 src/server/sets.ts        Set storage and pushing
-src/web/                  React UI (Library, SetPanel, ScreenshotImport, CurveChart)
+src/web/                  React UI (Library, SetPanel, ScreenshotImport, CurveChart, PlayerBar)
+src/web/player.tsx        Web Playback SDK wrapper: device, play/pause/seek, current track
 test/music.test.ts        Unit tests for the music logic
 ```
 
@@ -250,5 +267,16 @@ npm run typecheck
   `localhost`.
 - **"Active premium subscription required for the owner of the app".** The
   Spotify account that created the developer app needs Premium.
+- **"Log in again to enable playback".** Playback needs two permissions
+  (`streaming`, `user-modify-playback-state`) that logins from before
+  playback existed don't have. Press the button; you won't lose any data.
+- **The player bar says the player script couldn't load.** An ad or tracker
+  blocker may be blocking `sdk.scdn.co`; allow it for `127.0.0.1`.
+- **"This browser can't play Spotify audio".** The browser lacks the Widevine
+  DRM module. Some Chromium builds and privacy browsers ship without it, or
+  have it switched off (in Brave: Settings → Extensions → Widevine).
+- **Playback stopped or moved to another device.** Spotify plays on one device
+  at a time. Starting music on your phone takes over from Setline; press ▶ in
+  Setline to take it back.
 - **An `ExperimentalWarning: SQLite` line at startup** is harmless. Node marks
   its built-in SQLite module as experimental.

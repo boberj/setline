@@ -17,6 +17,8 @@ import { api } from "../api";
 import { isTrackDrag, takeDraggedTracks } from "../trackDrag";
 import { artistLine, EnergyMeter, KeyBadge, TransitionInfo } from "./bits";
 import { CurveChart } from "./CurveChart";
+import { PlayButton } from "./PlayerBar";
+import { PREVIEW_LEAD_MS, usePlayer } from "../player";
 
 /**
  * The right half of the set builder: the running order of the current set.
@@ -266,6 +268,7 @@ export function SetPanel({
     return suggestNext(selectedEntry.track, pool, direction, 12);
   }, [selectedEntry, entries, library, direction]);
 
+  const setTrackIds = entries.map((e) => e.track.id);
   const totalMs = entries.reduce((sum, e) => sum + e.track.durationMs, 0);
   const bpms = entries.map((e) => e.track.bpm).filter((b): b is number => b != null);
   const labels = entries.map((e) => `${e.track.name} – ${artistLine(e.track)}`);
@@ -385,6 +388,7 @@ export function SetPanel({
                     previous={entries[i - 1]?.track ?? null}
                     selected={selectedEntry?.uid === e.uid}
                     dropBefore={dropIndex === i}
+                    setTrackIds={setTrackIds}
                     onSelect={() => setSelected(e.uid)}
                     onRemove={() => remove(e.uid)}
                   />
@@ -433,6 +437,7 @@ function SetRow({
   previous,
   selected,
   dropBefore,
+  setTrackIds,
   onSelect,
   onRemove,
 }: {
@@ -442,22 +447,41 @@ function SetRow({
   selected: boolean;
   /** Draw the insertion line above this row (library tracks are being dragged here). */
   dropBefore: boolean;
+  /** The whole set's track IDs, so playback continues through the set. */
+  setTrackIds: string[];
   onSelect: () => void;
   onRemove: () => void;
 }) {
   const { attributes, listeners, setNodeRef, transform, transition: dndTransition, isDragging } = useSortable({ id: entry.uid });
   const t = entry.track;
+  const player = usePlayer();
+  const playing = player.now?.trackId === t.id;
   return (
     <li
       ref={setNodeRef}
       style={{ transform: CSS.Transform.toString(transform), transition: dndTransition }}
-      className={`set-item ${selected ? "selected" : ""} ${isDragging ? "dragging" : ""} ${dropBefore ? "drop-before" : ""}`}
+      className={`set-item ${selected ? "selected" : ""} ${isDragging ? "dragging" : ""} ${dropBefore ? "drop-before" : ""} ${playing ? "playing" : ""}`}
     >
-      {previous && <TransitionInfo t={transition(previous, t)} />}
+      {previous && (
+        <TransitionInfo t={transition(previous, t)}>
+          <button
+            className="link preview"
+            disabled={player.phase !== "ready"}
+            title={`Play the last ${PREVIEW_LEAD_MS / 1000} seconds of ${previous.name}, then into ${t.name}`}
+            onClick={() =>
+              // Start the previous track near its end; Spotify then continues into this one.
+              void player.play(setTrackIds, index - 1, Math.max(0, previous.durationMs - PREVIEW_LEAD_MS))
+            }
+          >
+            ▶ Preview mix
+          </button>
+        </TransitionInfo>
+      )}
       <div className="set-track" onClick={onSelect}>
         <span className="handle" {...attributes} {...listeners} aria-label={`Drag to reorder ${t.name}`}>
           ⠿
         </span>
+        <PlayButton trackIds={setTrackIds} index={index} label={t.name} />
         <span className="pos">{index + 1}</span>
         {t.imageUrl ? <img src={t.imageUrl} alt="" width={32} height={32} /> : <span className="img-ph" />}
         <span className="set-title">

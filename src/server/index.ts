@@ -14,7 +14,10 @@ import {
   buildLoginUrl,
   currentUser,
   handleCallback,
+  hasPlaybackScopes,
   logout,
+  playerToken,
+  playTracks,
   refreshPlaylists,
   searchTracks,
   SpotifyError,
@@ -29,6 +32,18 @@ import {
  * In production mode it also serves the built UI from dist/web.
  */
 const app = express();
+
+/**
+ * Only answer requests addressed to this computer by name. Listening on
+ * 127.0.0.1 already keeps other machines out; this also stops "DNS rebinding",
+ * where a web page you visit points its own domain at 127.0.0.1 to read local
+ * services. That matters now that /api/player/token hands out a Spotify token.
+ */
+app.use((req, res, next) => {
+  if (["127.0.0.1", "localhost", "[::1]", "::1"].includes(req.hostname)) return next();
+  res.status(403).json({ error: `Unexpected Host header "${req.hostname}".` });
+});
+
 app.use(express.json({ limit: "60mb" })); // screenshots are sent as base64 JSON
 
 /** Small helper: 400 with a readable message when a request body is malformed. */
@@ -80,6 +95,7 @@ app.get("/api/status", async (_req, res) => {
     getSongBpmConfigured: Boolean(config.getSongBpmApiKey),
     claudeConfigured: config.hasAnthropicKey || fs.existsSync(path.join(process.env.HOME ?? "", ".config/anthropic")),
     ollama: await ollamaStatus(),
+    playbackScopes: Boolean(user) && hasPlaybackScopes(),
   };
   res.json(status);
 });
@@ -257,6 +273,33 @@ app.delete("/api/sets/:id", (req, res) => {
 
 app.post("/api/sets/:id/push", async (req, res) => {
   res.json(await pushSet(Number(req.params.id)));
+});
+
+// ---------------------------------------------------------------------------
+// Playback (Web Playback SDK in the browser; see src/web/player.tsx)
+// ---------------------------------------------------------------------------
+
+app.get("/api/player/token", async (_req, res) => {
+  if (!hasPlaybackScopes()) {
+    res.status(403).json({ error: "This Spotify login doesn't include playback. Log out and log in again." });
+    return;
+  }
+  res.json(await playerToken());
+});
+
+app.post("/api/player/play", async (req, res) => {
+  const body = parse(
+    z.object({
+      deviceId: z.string().min(1),
+      // Spotify documents no limit on the list length; 100 keeps requests modest
+      // and is more than any set needs.
+      trackIds: z.array(z.string().regex(/^[A-Za-z0-9]{22}$/)).min(1).max(100),
+      positionMs: z.number().min(0).optional(),
+    }),
+    req.body,
+  );
+  await playTracks(body.deviceId, body.trackIds, body.positionMs);
+  res.json({ ok: true });
 });
 
 // ---------------------------------------------------------------------------

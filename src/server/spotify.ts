@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { config, SPOTIFY_SCOPES } from "./config";
+import { config, PLAYBACK_SCOPES, SPOTIFY_SCOPES } from "./config";
 import { db, kvDelete, kvGet, kvSet, tx, upsertTrack, type TrackRecord } from "./db";
 
 /**
@@ -35,6 +35,8 @@ interface Tokens {
   refreshToken: string;
   /** Epoch milliseconds. */
   expiresAt: number;
+  /** Scopes the user actually granted (space-separated, as Spotify returns them). */
+  scope?: string;
 }
 
 export interface SpotifyUser {
@@ -103,6 +105,7 @@ async function requestTokens(body: Record<string, string>): Promise<Tokens> {
     access_token?: string;
     refresh_token?: string;
     expires_in?: number;
+    scope?: string;
     error?: string;
     error_description?: string;
   };
@@ -115,9 +118,43 @@ async function requestTokens(body: Record<string, string>): Promise<Tokens> {
     // A refresh response may omit the refresh token; keep the old one then.
     refreshToken: json.refresh_token || previous?.refreshToken || "",
     expiresAt: Date.now() + (json.expires_in ?? 3600) * 1000,
+    // Refresh responses normally repeat the scopes; keep the old ones if not.
+    scope: json.scope ?? previous?.scope,
   };
   kvSet("tokens", tokens);
   return tokens;
+}
+
+/**
+ * Can this login use playback? Logins from before playback was added lack the
+ * scopes. An unknown scope list (very old stored tokens) counts as "no", which
+ * at worst makes the UI suggest logging in again.
+ */
+export function hasPlaybackScopes(): boolean {
+  const granted = new Set((kvGet<Tokens>("tokens")?.scope ?? "").split(" "));
+  return PLAYBACK_SCOPES.every((s) => granted.has(s));
+}
+
+/**
+ * A current access token for the Web Playback SDK, which runs in the browser
+ * and needs one to stream. Refreshed here first if it's about to expire.
+ */
+export async function playerToken(): Promise<{ accessToken: string; expiresAt: number }> {
+  const accessTokenValue = await accessToken();
+  return { accessToken: accessTokenValue, expiresAt: kvGet<Tokens>("tokens")!.expiresAt };
+}
+
+/**
+ * Start playing a list of tracks on a device (here: the browser player).
+ * Spotify's `offset` option only works with album/playlist contexts, not a
+ * plain track list, so callers pass the list starting at the track they
+ * want; `positionMs` starts partway into that first track.
+ */
+export async function playTracks(deviceId: string, trackIds: string[], positionMs = 0): Promise<void> {
+  await spotify(`/me/player/play?device_id=${encodeURIComponent(deviceId)}`, {
+    method: "PUT",
+    body: { uris: trackIds.map((id) => `spotify:track:${id}`), position_ms: Math.max(0, Math.round(positionMs)) },
+  });
 }
 
 async function accessToken(forceRefresh = false): Promise<string> {

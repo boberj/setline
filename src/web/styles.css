@@ -140,7 +140,7 @@ button.add { padding: 0 7px; line-height: 20px; font-weight: 700; }
   position: fixed; top: -1000px; left: 0; max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   background: var(--accent); color: #fff; font-weight: 600; padding: 4px 10px; border-radius: 12px;
 }
-.set-track { display: grid; grid-template-columns: 18px 22px 32px 1fr 52px 40px 66px 24px; align-items: center; gap: 8px; padding: 4px 6px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-2); cursor: pointer; }
+.set-track { display: grid; grid-template-columns: 18px 26px 22px 32px 1fr 52px 40px 66px 24px; align-items: center; gap: 8px; padding: 4px 6px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-2); cursor: pointer; }
 .set-item.selected .set-track { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
 .set-track img, .img-ph { border-radius: 3px; width: 32px; height: 32px; background: #333; }
 .set-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -209,3 +209,46 @@ button.remove:hover { color: #ff8a8a; }
 .table-wrap:focus tr.cursor td { box-shadow: inset 0 1px 0 var(--accent), inset 0 -1px 0 var(--accent); }
 .table-wrap:focus tr.cursor td:first-child { box-shadow: inset 1px 1px 0 var(--accent), inset 0 -1px 0 var(--accent); }
 .table-wrap:focus tr.cursor td:last-child { box-shadow: inset -1px 1px 0 var(--accent), inset 0 -1px 0 var(--accent); }
+
+/* ------------------------------------------------------------------ */
+/* Playback                                                            */
+/* ------------------------------------------------------------------ */
+
+button.play { padding: 0; width: 24px; height: 22px; line-height: 20px; font-size: 11px; border-radius: 50%; }
+button.play.current { background: var(--accent); border-color: var(--accent); color: #fff; }
+.row-actions { white-space: nowrap; }
+.row-actions button + button { margin-left: 4px; }
+/* Library play buttons appear on hover/selection to keep the table calm; the playing row always shows its button. */
+.library tbody tr:not(:hover):not(.selected):not(.playing) button.play { opacity: 0; }
+.library tbody tr:focus-within button.play { opacity: 1; }
+
+/* The track that's playing: accent text in the library, accent edge in the set. */
+.library tbody tr.playing .title-cell { color: var(--accent); font-weight: 600; }
+.set-item.playing .set-track { border-left: 3px solid var(--accent); }
+
+.transition button.preview { margin-left: 10px; font-size: 12px; }
+/* Only on the hovered or selected track, so six links don't compete with the verdicts. */
+.set-item:not(:hover):not(.selected):not(:focus-within) .transition button.preview { opacity: 0; }
+.transition button.preview:disabled { color: var(--text-secondary); text-decoration: none; cursor: default; }
+
+.player-bar {
+  display: grid; grid-template-columns: minmax(200px, 1fr) minmax(320px, 2fr) minmax(200px, 1fr); align-items: center; gap: 16px;
+  padding: 8px 16px; border-top: 1px solid var(--border); background: var(--surface-2);
+}
+/* The "log in again" variant is just a line of text and a button. */
+.player-bar:has(> a.button) { display: flex; justify-content: space-between; }
+.now-playing { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.now-playing img, .img-ph.big { width: 40px; height: 40px; border-radius: 4px; flex: none; }
+.np-text { min-width: 0; }
+.np-text > div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.np-title { font-weight: 600; }
+.transport { display: flex; align-items: center; gap: 8px; }
+.transport button { padding: 2px 8px; }
+.transport button.round { width: 34px; height: 34px; border-radius: 50%; padding: 0; }
+.transport .seek { flex: 1; accent-color: var(--accent); }
+.transport .time { font-size: 12px; min-width: 42px; text-align: center; color: var(--text-secondary); }
+.player-side { display: flex; align-items: center; justify-content: flex-end; gap: 12px; min-width: 0; }
+.player-msg { font-size: 12px; color: var(--text-secondary); }
+.player-msg.error { color: var(--warning); }
+.volume { display: flex; align-items: center; gap: 6px; }
+.volume input { width: 90px; accent-color: var(--accent); }

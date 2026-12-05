@@ -2,8 +2,10 @@ import { useCallback, useEffect, useState } from "react";
 import type { StatusView, TrackView } from "../shared/types";
 import type { AddRequest } from "./addRequest";
 import { api } from "./api";
+import { PlayerProvider } from "./player";
 import { EnergyLegend } from "./components/bits";
 import { Library } from "./components/Library";
+import { PlayerBar } from "./components/PlayerBar";
 import { ScreenshotImport } from "./components/ScreenshotImport";
 import { SetPanel } from "./components/SetPanel";
 
@@ -42,73 +44,78 @@ export function App() {
   if (!status.spotifyConfigured || !status.loggedIn) return <Setup status={status} />;
 
   return (
-    <div className="app">
-      <header className="topbar">
-        <h1>Setline</h1>
-        <nav>
-          <button className={tab === "build" ? "tab active" : "tab"} onClick={() => setTab("build")}>
-            Set builder
-          </button>
-          <button className={tab === "screens" ? "tab active" : "tab"} onClick={() => setTab("screens")}>
-            Screenshot import
-          </button>
-        </nav>
-        <div className="user">
-          {status.user?.name}{" "}
-          <button
-            className="link"
-            onClick={async () => {
-              await api("/auth/logout", { body: {} });
-              location.reload();
-            }}
-          >
-            Log out
-          </button>
-        </div>
-      </header>
+    // The player lives at the top so playback continues while you switch tabs.
+    <PlayerProvider enabled={status.playbackScopes}>
+      <div className="app">
+        <header className="topbar">
+          <h1>Setline</h1>
+          <nav>
+            <button className={tab === "build" ? "tab active" : "tab"} onClick={() => setTab("build")}>
+              Set builder
+            </button>
+            <button className={tab === "screens" ? "tab active" : "tab"} onClick={() => setTab("screens")}>
+              Screenshot import
+            </button>
+          </nav>
+          <div className="user">
+            {status.user?.name}{" "}
+            <button
+              className="link"
+              onClick={async () => {
+                await api("/auth/logout", { body: {} });
+                location.reload();
+              }}
+            >
+              Log out
+            </button>
+          </div>
+        </header>
 
-      {tab === "build" ? (
-        <main className="builder">
-          <Library
-            status={status}
-            version={version}
-            bump={bump}
-            reference={selected}
-            inSet={inSet}
-            onAdd={setPendingAdd}
-          />
-          <SetPanel
-            version={version}
-            library={library}
-            pendingAdd={pendingAdd}
-            onPendingHandled={() => setPendingAdd(null)}
-            onSelectionChange={setSelected}
-            onTrackIdsChange={setInSet}
-          />
-        </main>
-      ) : (
-        <main>
-          <ScreenshotImport status={status} bump={bump} />
-        </main>
-      )}
-
-      <footer className="muted">
-        BPM/key data: Spotify Mix-mode screenshots (read by Claude or Ollama), your edits,{" "}
-        <a href="https://reccobeats.com" target="_blank" rel="noreferrer">
-          ReccoBeats
-        </a>
-        {status.getSongBpmConfigured && (
-          <>
-            {" "}
-            and{" "}
-            <a href="https://getsongbpm.com" target="_blank" rel="noreferrer">
-              GetSongBPM
-            </a>
-          </>
+        {tab === "build" ? (
+          <main className="builder">
+            <Library
+              status={status}
+              version={version}
+              bump={bump}
+              reference={selected}
+              inSet={inSet}
+              onAdd={setPendingAdd}
+            />
+            <SetPanel
+              version={version}
+              library={library}
+              pendingAdd={pendingAdd}
+              onPendingHandled={() => setPendingAdd(null)}
+              onSelectionChange={setSelected}
+              onTrackIdsChange={setInSet}
+            />
+          </main>
+        ) : (
+          <main>
+            <ScreenshotImport status={status} bump={bump} />
+          </main>
         )}
-        . Source tags: S = screenshot, M = manual, R = ReccoBeats, G = GetSongBPM. <EnergyLegend />
-      </footer>
-    </div>
+
+        <PlayerBar hasScopes={status.playbackScopes} />
+
+        <footer className="muted">
+          BPM/key data: Spotify Mix-mode screenshots (read by Claude or Ollama), your edits,{" "}
+          <a href="https://reccobeats.com" target="_blank" rel="noreferrer">
+            ReccoBeats
+          </a>
+          {status.getSongBpmConfigured && (
+            <>
+              {" "}
+              and{" "}
+              <a href="https://getsongbpm.com" target="_blank" rel="noreferrer">
+                GetSongBPM
+              </a>
+            </>
+          )}
+          . Source tags: S = screenshot, M = manual, R = ReccoBeats, G = GetSongBPM. <EnergyLegend />
+        </footer>
+      </div>
+    </PlayerProvider>
   );
 }
 
@@ -125,7 +132,7 @@ function Setup({ status }: { status: StatusView }) {
           <a href="https://developer.spotify.com/dashboard" target="_blank" rel="noreferrer">
             developer.spotify.com/dashboard
           </a>{" "}
-          (tick <em>Web API</em>), add the redirect URI <code>{status.redirectUri}</code>, and put its Client ID in{" "}
+          (tick <em>Web API</em> and <em>Web Playback SDK</em>), add the redirect URI <code>{status.redirectUri}</code>, and put its Client ID in{" "}
           <code>.env</code> as <code>SPOTIFY_CLIENT_ID</code>. Then restart the server.
         </li>
         <li>

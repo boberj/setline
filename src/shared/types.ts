@@ -68,6 +68,8 @@ export interface StatusView {
   claudeConfigured: boolean;
   /** Local Ollama reader: is the server running, and is the configured model pulled? */
   ollama: { reachable: boolean; model: string; installed: boolean };
+  /** Does the current Spotify login include the playback scopes? (If not: log in again.) */
+  playbackScopes: boolean;
 }
 
 /** Which vision model reads Mix-mode screenshots. */

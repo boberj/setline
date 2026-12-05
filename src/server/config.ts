@@ -36,6 +36,13 @@ export const config = {
  * - playlist-read-private / -collaborative: list and read your playlists
  * - playlist-modify-private / -public: write finished sets back as playlists
  * - user-library-read: read your Liked Songs
+ * - streaming: play audio in this browser tab with the Web Playback SDK (Premium only)
+ * - user-modify-playback-state: tell Spotify what to play ("play this set from track 5")
+ * - user-read-private, user-read-email: the SDK checks your account with these;
+ *   Spotify's own Web Playback SDK examples request them alongside `streaming`
+ *
+ * Adding a scope here means existing logins lack it until you log in again;
+ * the UI notices (see PLAYBACK_SCOPES) and asks you to.
  */
 export const SPOTIFY_SCOPES = [
   "playlist-read-private",
@@ -43,4 +50,11 @@ export const SPOTIFY_SCOPES = [
   "playlist-modify-private",
   "playlist-modify-public",
   "user-library-read",
+  "streaming",
+  "user-modify-playback-state",
+  "user-read-private",
+  "user-read-email",
 ];
+
+/** The scopes playback needs; if the current login lacks any, the UI offers to log in again. */
+export const PLAYBACK_SCOPES = ["streaming", "user-modify-playback-state"];

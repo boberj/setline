@@ -3,10 +3,12 @@ import { bpmInRange, formatDuration, keyRelation, splitCamelot, type MixAttrs } 
 import type { LookupProgress, PlaylistView, StatusView, TrackView } from "../../shared/types";
 import type { AddRequest } from "../addRequest";
 import { api } from "../api";
+import { usePlayer } from "../player";
 import { endTrackDrag, startTrackDrag } from "../trackDrag";
 import { useListSelection } from "../useListSelection";
 import { saveManualField } from "../trackEdit";
 import { artistLine, EditableCell, EnergyMeter, KeyBadge, SourceTag, sourcesTooltip } from "./bits";
+import { PlayButton } from "./PlayerBar";
 
 /**
  * The left half of the set builder: pick where tracks come from (one playlist,
@@ -169,6 +171,7 @@ export function Library({
   // Multi-selection (click, Shift/Ctrl+click, keyboard): see useListSelection.
   const visibleIds = useMemo(() => visible.map((t) => t.id), [visible]);
   const sel = useListSelection(visibleIds, source);
+  const playingId = usePlayer().now?.trackId;
   const selectedTracks = useMemo(() => {
     const byId = new Map(visible.map((t) => [t.id, t]));
     return sel.selectedInOrder.map((id) => byId.get(id)!);
@@ -393,7 +396,7 @@ export function Library({
         <table className="tracks" aria-multiselectable="true">
           <thead>
             <tr>
-              <th aria-label="Add" />
+              <th aria-label="Add or play" />
               {header("name", "Title")}
               {header("artist", "Artist")}
               {header("bpm", "BPM", "num-col")}
@@ -403,11 +406,11 @@ export function Library({
             </tr>
           </thead>
           <tbody>
-            {visible.map((t) => (
+            {visible.map((t, i) => (
               <tr
                 key={t.id}
                 id={`row-${t.id}`}
-                className={[inSet.has(t.id) && "in-set", sel.selected.has(t.id) && "selected", sel.cursor === t.id && "cursor"]
+                className={[inSet.has(t.id) && "in-set", sel.selected.has(t.id) && "selected", sel.cursor === t.id && "cursor", playingId === t.id && "playing"]
                   .filter(Boolean)
                   .join(" ")}
                 aria-selected={sel.selected.has(t.id)}
@@ -420,10 +423,12 @@ export function Library({
                   if (!(e.target as HTMLElement).closest("button, input")) addOne(t);
                 }}
               >
-                <td>
+                <td className="row-actions">
                   <button className="add" onClick={() => addOne(t)} title="Add to set (or double-click the row)">
                     +
                   </button>
+                  {/* Plays the visible list from here, so ⏭ moves on to the next row. */}
+                  <PlayButton trackIds={visibleIds} index={i} label={t.name} />
                 </td>
                 <td className="title-cell">
                   {t.name}
