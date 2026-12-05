@@ -1,14 +1,37 @@
 import { formatDuration } from "../../shared/music";
-import { useLivePosition, usePlayer } from "../player";
+import { cueInFor, useLivePosition, usePlayer } from "../player";
 
 /**
- * A ▶ button for a track in a list. Clicking it plays the list from this
- * track, so ⏭ continues through the list (the rest of the set, or the rest of
- * the visible library). On the track that's currently loaded it becomes
- * play/pause instead, so it never restarts the song you're listening to.
+ * What ▶ and a double-click on a track do: if that track is the one loaded,
+ * pause/resume it; otherwise play the list from that track, starting one
+ * minute in (see CUE_IN_MS). The rest of the list follows, so ⏭ moves on.
  */
-export function PlayButton({ trackIds, index, label }: { trackIds: string[]; index: number; label: string }) {
+export function usePlayTrack() {
   const player = usePlayer();
+  return (trackIds: string[], index: number, durationMs: number) => {
+    if (player.phase !== "ready") return;
+    if (player.now?.trackId === trackIds[index]) player.toggle();
+    else void player.play(trackIds, index, cueInFor(durationMs));
+  };
+}
+
+/**
+ * A ▶ button for a track in a list; see usePlayTrack for what it does. On the
+ * track that's currently loaded it shows ❚❚ while playing.
+ */
+export function PlayButton({
+  trackIds,
+  index,
+  durationMs,
+  label,
+}: {
+  trackIds: string[];
+  index: number;
+  durationMs: number;
+  label: string;
+}) {
+  const player = usePlayer();
+  const playTrack = usePlayTrack();
   const id = trackIds[index];
   const isCurrent = player.now?.trackId === id;
   const playing = isCurrent && !player.now!.paused;
@@ -21,8 +44,7 @@ export function PlayButton({ trackIds, index, label }: { trackIds: string[]; ind
       aria-label={playing ? `Pause ${label}` : `Play ${label}`}
       onClick={(e) => {
         e.stopPropagation(); // don't also select the row
-        if (isCurrent) player.toggle();
-        else void player.play(trackIds, index);
+        playTrack(trackIds, index, durationMs);
       }}
     >
       {playing ? "❚❚" : "▶"}

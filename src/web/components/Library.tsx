@@ -7,7 +7,7 @@ import { usePlayer } from "../player";
 import { endTrackDrag, startTrackDrag } from "../trackDrag";
 import { useListSelection } from "../useListSelection";
 import { saveManualField } from "../trackEdit";
-import { artistLine, EditableCell, EnergyMeter, KeyBadge, SourceTag, sourcesTooltip } from "./bits";
+import { artistLine, EditableCell, EnergyPicker, KeyBadge, SourceTag, sourcesTooltip } from "./bits";
 import { PlayButton } from "./PlayerBar";
 
 /**
@@ -428,7 +428,7 @@ export function Library({
                     +
                   </button>
                   {/* Plays the visible list from here, so ⏭ moves on to the next row. */}
-                  <PlayButton trackIds={visibleIds} index={i} label={t.name} />
+                  <PlayButton trackIds={visibleIds} index={i} durationMs={t.durationMs} label={t.name} />
                 </td>
                 <td className="title-cell">
                   {t.name}
@@ -466,17 +466,16 @@ export function Library({
                   />
                 </td>
                 <td className="energy-col">
-                  <EditableCell
-                    display={
-                      <>
-                        <EnergyMeter value={t.energy} /> <SourceTag source={t.energySource} />
-                      </>
+                  <EnergyPicker
+                    value={t.energy}
+                    manual={t.bySource.manual?.energy ?? null}
+                    trackName={t.name}
+                    sources={sourcesTooltip(t, "energy")}
+                    onPick={async (level) =>
+                      updateTrack(await saveManualField(t, "energy", level == null ? "" : String(level)))
                     }
-                    initial={t.bySource.manual?.energy?.toString() ?? ""}
-                    placeholder="1–10"
-                    title={sourcesTooltip(t, "energy")}
-                    onSave={async (v) => updateTrack(await saveManualField(t, "energy", v))}
-                  />
+                  />{" "}
+                  <SourceTag source={t.energySource} />
                 </td>
                 <td className="num-col muted">{formatDuration(t.durationMs)}</td>
               </tr>

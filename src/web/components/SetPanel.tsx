@@ -17,7 +17,7 @@ import { api } from "../api";
 import { isTrackDrag, takeDraggedTracks } from "../trackDrag";
 import { artistLine, EnergyMeter, KeyBadge, TransitionInfo } from "./bits";
 import { CurveChart } from "./CurveChart";
-import { PlayButton } from "./PlayerBar";
+import { PlayButton, usePlayTrack } from "./PlayerBar";
 import { PREVIEW_LEAD_MS, usePlayer } from "../player";
 
 /**
@@ -455,7 +455,16 @@ function SetRow({
   const { attributes, listeners, setNodeRef, transform, transition: dndTransition, isDragging } = useSortable({ id: entry.uid });
   const t = entry.track;
   const player = usePlayer();
+  const playTrack = usePlayTrack();
   const playing = player.now?.trackId === t.id;
+  // Drag to reorder from anywhere on the row with the mouse (dnd-kit waits for
+  // 4 px of movement, so a plain click still selects and buttons still work).
+  // The keyboard handler stays on the ⠿ handle: on the row it would also catch
+  // Enter/Space pressed on the ▶ and × buttons.
+  const { onPointerDown, onKeyDown } = (listeners ?? {}) as {
+    onPointerDown?: React.PointerEventHandler;
+    onKeyDown?: React.KeyboardEventHandler;
+  };
   return (
     <li
       ref={setNodeRef}
@@ -477,11 +486,20 @@ function SetRow({
           </button>
         </TransitionInfo>
       )}
-      <div className="set-track" onClick={onSelect}>
-        <span className="handle" {...attributes} {...listeners} aria-label={`Drag to reorder ${t.name}`}>
+      <div
+        className="set-track"
+        onClick={onSelect}
+        onPointerDown={onPointerDown}
+        onDoubleClick={(e) => {
+          // Double-click = the ▶ button (but not on the buttons themselves).
+          if (!(e.target as HTMLElement).closest("button")) playTrack(setTrackIds, index, t.durationMs);
+        }}
+        title="Drag to reorder · double-click to play"
+      >
+        <span className="handle" {...attributes} onKeyDown={onKeyDown} aria-label={`Drag to reorder ${t.name}`}>
           ⠿
         </span>
-        <PlayButton trackIds={setTrackIds} index={index} label={t.name} />
+        <PlayButton trackIds={setTrackIds} index={index} durationMs={t.durationMs} label={t.name} />
         <span className="pos">{index + 1}</span>
         {t.imageUrl ? <img src={t.imageUrl} alt="" width={32} height={32} /> : <span className="img-ph" />}
         <span className="set-title">

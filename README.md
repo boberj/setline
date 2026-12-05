@@ -21,7 +21,7 @@ values separately. When sources disagree, the first one in this order wins:
 | Priority | Source | Tag | How it gets the data |
 |---|---|---|---|
 | 1 | **Mix-mode screenshots** | S | Spotify's Mix mode shows BPM and key while you edit transitions. You screenshot it, and a vision model reads the values: Claude (Anthropic's API) or a free local model in Ollama. You review every row before saving. |
-| 2 | **Manual edits** | M | Click any BPM, key or energy cell in the library and type a value. |
+| 2 | **Manual edits** | M | Click a BPM or key cell in the library and type a value. For energy, hover the meter (the bars light up to the one under the pointer) and click to set it; click your value again to clear it. |
 | 3 | **ReccoBeats** | R | A free service with no key needed, looked up by exact Spotify track ID. It also provides energy. |
 | 4 | **GetSongBPM** | G | An optional free service, looked up by artist and title. It is only used for tracks still missing data. |
 
@@ -49,8 +49,10 @@ sources disagree, for example one says 124 BPM and another says 62 (half-time).
   dragging a selected track carries the whole selection, and dragging an
   unselected track carries just that one. A multi-track drag skips tracks
   already in the set; a single track is added even if it's there.
-- **Set builder:** add tracks with **+** or a double-click, then drag them to
-  reorder. New tracks go in after the selected set track. Between every pair of tracks the app shows a verdict:
+- **Set builder:** add tracks with **+** or a double-click in the library.
+  Reorder the set by dragging a track from anywhere on its row (or, from the
+  keyboard, focus its ⠿ handle and use Space and the arrow keys). Double-click
+  a set track to play it. New tracks go in after the selected set track. Between every pair of tracks the app shows a verdict:
   - **Smooth:** same key, or a neighbour on the Camelot wheel, at a similar tempo.
   - **Workable:** an energy-boost key change, a diagonal move, or a bigger tempo jump.
   - **Rough:** the keys clash, or the tempo change is too big.
@@ -62,8 +64,11 @@ sources disagree, for example one says 124 BPM and another says 62 (half-time).
 - **Harmonic sort:** keeps your opening track and reorders the rest for the
   smoothest flow. It can be undone.
 - **Playback in the browser** (Spotify's Web Playback SDK, Premium only):
-  press **▶** on a set track to play the set from there; **⏭** carries on
-  through the set. **▶** on a library row plays the list shown from that row.
+  press **▶** on a set track (or double-click it) to play the set from there.
+  A newly started track begins **one minute in**, past the intro, so you hear
+  its body straight away; pressing ▶ on the track that's already playing just
+  pauses or resumes it. **⏭** carries on through the set (Spotify starts those
+  tracks from the beginning). **▶** on a library row plays the list shown from that row.
   Hover a set track and press **▶ Preview mix** on its transition line to hear
   the last 30 seconds of the previous track run into it. The player bar at the
   bottom has pause, skip, seek and volume, and the playing track is

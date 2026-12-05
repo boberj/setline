@@ -209,3 +209,97 @@ export function EnergyLegend() {
     </span>
   );
 }
+
+/**
+ * The energy meter as an input, for the library table. Hovering lights the
+ * bars up to the one under the pointer (in that level's colour) and shows its
+ * number; clicking sets it as your manual energy. Clicking your own value
+ * again clears it, so the value falls back to ReccoBeats/GetSongBPM.
+ *
+ * Keyboard (when focused with Tab): ←/→ or ↓/↑ step, 1–9 and 0 (= 10) jump,
+ * Delete clears your value.
+ */
+export function EnergyPicker({
+  value,
+  manual,
+  trackName,
+  sources,
+  onPick,
+}: {
+  /** The energy shown (from whichever source wins). */
+  value: number | null;
+  /** Your manual energy, if you set one. */
+  manual: number | null;
+  trackName: string;
+  /** Per-source values, for the tooltip. */
+  sources: string;
+  /** Save a level, or null to clear the manual value. */
+  onPick: (level: number | null) => Promise<void>;
+}) {
+  const [hover, setHover] = useState<number | null>(null);
+  const [saving, setSaving] = useState(false);
+  const current = value == null ? null : Math.min(10, Math.max(1, Math.round(value)));
+  const shown = hover ?? current;
+
+  const save = async (level: number | null) => {
+    if (saving) return;
+    setSaving(true);
+    try {
+      await onPick(level);
+    } catch (e) {
+      alert(`Couldn't save the energy: ${(e as Error).message}`);
+    } finally {
+      setSaving(false);
+    }
+  };
+  // Clicking the level you already set yourself means "undo my value".
+  const choose = (level: number) => void save(manual === level ? null : level);
+
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    const base = current ?? 5;
+    let level: number | null | undefined;
+    if (e.key === "ArrowRight" || e.key === "ArrowUp") level = Math.min(10, base + 1);
+    else if (e.key === "ArrowLeft" || e.key === "ArrowDown") level = Math.max(1, base - 1);
+    else if (e.key === "Home") level = 1;
+    else if (e.key === "End") level = 10;
+    else if (/^[0-9]$/.test(e.key)) level = e.key === "0" ? 10 : Number(e.key);
+    else if (e.key === "Delete" || e.key === "Backspace") level = null;
+    if (level === undefined) return;
+    e.preventDefault();
+    e.stopPropagation(); // the table's own arrow-key selection shouldn't react too
+    void save(level);
+  };
+
+  const label = current == null ? "unknown" : `${current} of 10`;
+  return (
+    <span
+      className={`energy energy-pick energy-${shown == null ? "none" : energyBand(shown)}${hover != null ? " hovering" : ""}${saving ? " saving" : ""}`}
+      role="slider"
+      tabIndex={0}
+      aria-label={`Energy of ${trackName}`}
+      aria-valuemin={1}
+      aria-valuemax={10}
+      aria-valuenow={current ?? undefined}
+      aria-valuetext={label}
+      title={`${sources ? sources + "\n" : ""}Click a bar to set the energy${manual != null ? "; click your value again to clear it" : ""}.`}
+      onMouseLeave={() => setHover(null)}
+      // Pressing the mouse here would otherwise start dragging the whole row
+      // (library rows are draggable into the set), and the click would change
+      // the row selection.
+      onMouseDown={(e) => e.preventDefault()}
+      onClick={(e) => e.stopPropagation()}
+      onDoubleClick={(e) => e.stopPropagation()}
+      onKeyDown={onKeyDown}
+    >
+      <span className="energy-cells">
+        {Array.from({ length: 10 }, (_, i) => (
+          // Each bar sits in a taller, gap-free hit area so it's easy to target.
+          <span key={i} className="hit" onMouseEnter={() => setHover(i + 1)} onClick={() => choose(i + 1)}>
+            <span className={shown != null && i < shown ? "on" : undefined} />
+          </span>
+        ))}
+      </span>
+      <span className="energy-num">{shown ?? "–"}</span>
+    </span>
+  );
+}
