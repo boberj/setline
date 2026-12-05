@@ -66,7 +66,12 @@ export interface StatusView {
   redirectUri: string;
   getSongBpmConfigured: boolean;
   claudeConfigured: boolean;
+  /** Local Ollama reader: is the server running, and is the configured model pulled? */
+  ollama: { reachable: boolean; model: string; installed: boolean };
 }
+
+/** Which vision model reads Mix-mode screenshots. */
+export type ScreenshotReader = "claude" | "ollama";
 
 export interface SetSummary {
   id: number;

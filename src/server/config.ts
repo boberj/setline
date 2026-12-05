@@ -23,6 +23,9 @@ export const config = {
   getSongBpmApiKey: env("GETSONGBPM_API_KEY"),
   /** The Anthropic SDK reads the key itself; we only use this to show status in the UI. */
   hasAnthropicKey: Boolean(env("ANTHROPIC_API_KEY") || env("ANTHROPIC_AUTH_TOKEN") || env("ANTHROPIC_PROFILE")),
+  /** Local Ollama server, for reading screenshots without the Claude API. */
+  ollamaUrl: (env("OLLAMA_URL") || "http://127.0.0.1:11434").replace(/\/+$/, ""),
+  ollamaModel: env("OLLAMA_MODEL") || "qwen3-vl:8b-instruct",
   isProduction: process.env.NODE_ENV === "production",
   dataDir: path.join(ROOT_DIR, "data"),
   webDistDir: path.join(ROOT_DIR, "dist", "web"),

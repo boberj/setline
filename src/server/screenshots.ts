@@ -1,8 +1,8 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
 import { parseKey } from "../shared/music";
-import type { ScreenshotRow } from "../shared/types";
-import type { TrackView } from "../shared/types";
+import type { ScreenshotReader, ScreenshotRow, TrackView } from "../shared/types";
+import { readWithOllama } from "./ollama";
 import { normalizeTitle, similarity } from "./text";
 
 /**
@@ -10,19 +10,22 @@ import { normalizeTitle, similarity } from "./text";
  *
  * Spotify shows tempo and key for each track while you edit transitions in a
  * mixed playlist, but doesn't offer that data through its API. So you take
- * screenshots, and Claude (Anthropic's model, via its vision support) reads
- * them. To make matching reliable, we also send the list of tracks in the
- * playlist you screenshotted, and Claude says which listed track each row
- * belongs to. We then double-check that match locally by comparing titles.
+ * screenshots, and a vision model reads them. Two readers are available:
+ *
+ * - **Claude** (Anthropic's API): most accurate; costs ~1–2 US cents per screenshot.
+ * - **Ollama** (a model running on your own computer): free and private, but
+ *   slower and somewhat less accurate, so review its rows carefully.
+ *
+ * To make matching reliable, the model also gets the list of tracks in the
+ * playlist you screenshotted and says which listed track each row belongs to.
+ * We then double-check every match locally by comparing titles, which matters
+ * most for smaller local models.
  *
  * Nothing is saved here: the extracted rows go back to the browser for you to
  * review, and only the rows you confirm are stored (see /api/screenshots/apply).
- *
- * Authentication: `new Anthropic()` finds credentials by itself, from
- * ANTHROPIC_API_KEY in `.env`, or from a one-time `ant auth login`.
  */
 
-const MODEL = "claude-opus-5-5";
+const CLAUDE_MODEL = "claude-opus-5-5";
 
 export interface ScreenshotImage {
   mediaType: "image/png" | "image/jpeg" | "image/webp" | "image/gif";
@@ -30,10 +33,10 @@ export interface ScreenshotImage {
   data: string;
 }
 
-// The JSON shape we ask Claude to return. Structured outputs guarantee the
-// response matches this schema (nullable fields are expressed with anyOf).
+// The JSON shape both readers must return. Each reader enforces it at
+// generation time (Claude: structured outputs; Ollama: the `format` field).
 const nullable = (type: "number" | "string" | "integer") => ({ anyOf: [{ type }, { type: "null" }] });
-const OUTPUT_SCHEMA = {
+export const OUTPUT_SCHEMA = {
   type: "object",
   additionalProperties: false,
   required: ["rows"],
@@ -68,8 +71,20 @@ const OutputSchema = z.object({
     }),
   ),
 });
+export type RawRow = z.infer<typeof OutputSchema>["rows"][number];
 
-const SYSTEM_PROMPT = `You read screenshots of the Spotify app taken by a DJ, usually from Spotify's "Mix" mode, where each track in a mixed playlist is shown with its tempo (BPM) and musical key.
+/** Parse a reader's JSON text into rows, with a readable error if it's malformed. */
+export function parseRows(text: string): RawRow[] {
+  let json: unknown;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    throw new Error("The model's answer wasn't valid JSON. Try again, or with fewer screenshots at once.");
+  }
+  return OutputSchema.parse(json).rows;
+}
+
+export const SYSTEM_PROMPT = `You read screenshots of the Spotify app taken by a DJ, usually from Spotify's "Mix" mode, where each track in a mixed playlist is shown with its tempo (BPM) and musical key.
 
 Extract one row for every track whose BPM and/or key is visible:
 - title and artist exactly as shown (artist may be empty if not visible).
@@ -79,40 +94,55 @@ Extract one row for every track whose BPM and/or key is visible:
 
 Screenshots may overlap (the DJ scrolled between them): list each track only once. If a screenshot shows no BPM or key at all, return no rows for it.`;
 
-export async function extractFromScreenshots(images: ScreenshotImage[], candidates: TrackView[]): Promise<ScreenshotRow[]> {
-  const client = new Anthropic();
-  const candidateList = candidates
-    .map((t, i) => `${i}: ${t.name} — ${t.artists.join(", ")}`)
-    .join("\n");
+/** The candidate list as plain text: "0: Title — Artist". */
+export function candidatePrompt(candidates: TrackView[]): string {
+  if (!candidates.length) return "No candidate list is available; set candidate_index to null for every row.";
+  const list = candidates.map((t, i) => `${i}: ${t.name} — ${t.artists.join(", ")}`).join("\n");
+  return `Candidate tracks (the playlist these screenshots are from):\n${list}`;
+}
 
+export async function extractFromScreenshots(
+  images: ScreenshotImage[],
+  candidates: TrackView[],
+  reader: ScreenshotReader,
+): Promise<ScreenshotRow[]> {
+  const raw = reader === "ollama" ? await readWithOllama(images, candidates) : await readWithClaude(images, candidates);
+  return matchRows(raw, candidates);
+}
+
+// ---------------------------------------------------------------------------
+// Claude reader
+// ---------------------------------------------------------------------------
+
+/**
+ * Authentication: `new Anthropic()` finds credentials by itself, from
+ * ANTHROPIC_API_KEY in `.env`, or from a one-time `ant auth login`.
+ */
+async function readWithClaude(images: ScreenshotImage[], candidates: TrackView[]): Promise<RawRow[]> {
+  const client = new Anthropic();
   const response = await client.beta.messages
     .create({
-    model: MODEL,
-    max_tokens: 16000,
-    // If a safety classifier ever declines (unlikely for screenshots of a music
-    // app), let the API retry automatically on a suitable fallback model.
-    betas: ["server-side-fallback-2026-07-01"],
-    fallbacks: "default",
-    // Reading values off a screenshot is a simple task; medium effort is plenty.
-    output_config: { effort: "medium", format: { type: "json_schema", schema: OUTPUT_SCHEMA } },
-    system: SYSTEM_PROMPT,
-    messages: [
-      {
-        role: "user",
-        content: [
-          ...images.map((img) => ({
-            type: "image" as const,
-            source: { type: "base64" as const, media_type: img.mediaType, data: img.data },
-          })),
-          {
-            type: "text",
-            text: candidates.length
-              ? `Candidate tracks (the playlist these screenshots are from):\n${candidateList}`
-              : "No candidate list is available; set candidate_index to null for every row.",
-          },
-        ],
-      },
-    ],
+      model: CLAUDE_MODEL,
+      max_tokens: 16000,
+      // If a safety classifier ever declines (unlikely for screenshots of a music
+      // app), let the API retry automatically on a suitable fallback model.
+      betas: ["server-side-fallback-2026-07-01"],
+      fallbacks: "default",
+      // Reading values off a screenshot is a simple task; medium effort is plenty.
+      output_config: { effort: "medium", format: { type: "json_schema", schema: OUTPUT_SCHEMA } },
+      system: SYSTEM_PROMPT,
+      messages: [
+        {
+          role: "user",
+          content: [
+            ...images.map((img) => ({
+              type: "image" as const,
+              source: { type: "base64" as const, media_type: img.mediaType, data: img.data },
+            })),
+            { type: "text", text: candidatePrompt(candidates) },
+          ],
+        },
+      ],
     })
     .catch((err: unknown) => {
       // Translate the most likely setup problems into instructions.
@@ -135,16 +165,21 @@ export async function extractFromScreenshots(images: ScreenshotImage[], candidat
   if (response.stop_reason === "max_tokens") {
     throw new Error("Too many tracks in one batch; upload fewer screenshots at a time.");
   }
-  const text = response.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("");
-  const parsed = OutputSchema.parse(JSON.parse(text));
+  return parseRows(response.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join(""));
+}
 
-  // Turn Claude's rows into ScreenshotRows: normalise the key and verify the match.
+// ---------------------------------------------------------------------------
+// Matching (shared by both readers)
+// ---------------------------------------------------------------------------
+
+/** Turn raw rows into ScreenshotRows: normalise the key and verify each track match. */
+function matchRows(raw: RawRow[], candidates: TrackView[]): ScreenshotRow[] {
   const rows: ScreenshotRow[] = [];
   const seen = new Set<string>();
-  for (const r of parsed.rows) {
+  for (const r of raw) {
     let track: TrackView | undefined = r.candidate_index != null ? candidates[r.candidate_index] : undefined;
-    let matchNote = "Matched by Claude";
-    // Sanity-check Claude's pick: the titles should look alike.
+    let matchNote = "Matched by the model";
+    // Sanity-check the model's pick: the titles should look alike.
     if (track && similarity(track.name, r.title) < 0.5 && normalizeTitle(track.name) !== normalizeTitle(r.title)) {
       track = undefined;
     }

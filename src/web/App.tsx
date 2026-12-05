@@ -91,7 +91,7 @@ export function App() {
       )}
 
       <footer className="muted">
-        BPM/key data: Spotify Mix-mode screenshots (read by Claude), your edits,{" "}
+        BPM/key data: Spotify Mix-mode screenshots (read by Claude or Ollama), your edits,{" "}
         <a href="https://reccobeats.com" target="_blank" rel="noreferrer">
           ReccoBeats
         </a>
@@ -135,8 +135,12 @@ function Setup({ status }: { status: StatusView }) {
           )}
         </li>
         <li>
-          {check(status.claudeConfigured)} <em>Optional:</em> for screenshot import, add <code>ANTHROPIC_API_KEY</code> to{" "}
-          <code>.env</code> or run <code>ant auth login</code>.
+          {check(status.claudeConfigured || status.ollama.installed)} <em>Optional:</em> for screenshot import, either add{" "}
+          <code>ANTHROPIC_API_KEY</code> to <code>.env</code> (Claude), or install{" "}
+          <a href="https://ollama.com/download" target="_blank" rel="noreferrer">
+            Ollama
+          </a>{" "}
+          and run <code>ollama pull {status.ollama.model}</code> (free, runs locally).
         </li>
         <li>
           {check(status.getSongBpmConfigured)} <em>Optional:</em> for the GetSongBPM fallback, add <code>GETSONGBPM_API_KEY</code>.

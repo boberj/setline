@@ -20,7 +20,7 @@ values separately. When sources disagree, the first one in this order wins:
 
 | Priority | Source | Tag | How it gets the data |
 |---|---|---|---|
-| 1 | **Mix-mode screenshots** | S | Spotify's Mix mode shows BPM and key while you edit transitions. You screenshot it, and Claude (Anthropic's AI model) reads the values. You review every row before saving. |
+| 1 | **Mix-mode screenshots** | S | Spotify's Mix mode shows BPM and key while you edit transitions. You screenshot it, and a vision model reads the values: Claude (Anthropic's API) or a free local model in Ollama. You review every row before saving. |
 | 2 | **Manual edits** | M | Click any BPM, key or energy cell in the library and type a value. |
 | 3 | **ReccoBeats** | R | A free service with no key needed, looked up by exact Spotify track ID. It also provides energy. |
 | 4 | **GetSongBPM** | G | An optional free service, looked up by artist and title. It is only used for tracks still missing data. |
@@ -56,8 +56,9 @@ sources disagree, for example one says 124 BPM and another says 62 (half-time).
   native packages need compiling. Check your version with `node --version`.
 - **A Spotify Premium account.** Since February 2026 Spotify requires the owner
   of a developer app to have Premium.
-- *Optional:* an Anthropic account for screenshot import, and a GetSongBPM API
-  key.
+- *Optional:* for screenshot import, either an Anthropic account (Claude) or
+  [Ollama](https://ollama.com) with a vision model. Also optional: a GetSongBPM
+  API key.
 
 ## Setup
 
@@ -113,6 +114,36 @@ If you also use Claude Code: when it warns that its own `/login` is expiring or
 has ended, run `/login` again before carrying on. Otherwise Claude Code can
 switch to the `ant auth login` credentials without asking, and its usage is
 then billed to that Console account.
+
+### 3b. Optional: screenshot import with Ollama (free, local)
+
+Instead of Claude, screenshots can be read by a vision model running on your
+own computer through [Ollama](https://ollama.com). It costs nothing, and the
+screenshots never leave your machine. The trade-offs: it's slower (seconds to
+minutes per screenshot, depending on your hardware) and makes more mistakes,
+so check the review table before saving.
+
+1. Install Ollama from <https://ollama.com/download> and start it.
+2. Download the recommended model. **Qwen3-VL** is currently the strongest
+   open model Ollama offers for reading text in screenshots, and the
+   *instruct* variant suits this kind of literal extraction:
+
+   ```bash
+   ollama pull qwen3-vl:8b-instruct
+   ```
+
+   It needs about 8 GB of free RAM, or a GPU with at least 8 GB of memory to
+   run quickly. On a machine with 8 GB in total, use the smaller model instead,
+   and set `OLLAMA_MODEL=qwen3-vl:4b-instruct` in `.env`:
+
+   ```bash
+   ollama pull qwen3-vl:4b-instruct
+   ```
+
+3. On the **Screenshot import** page, choose **Ollama on this computer**.
+
+`OLLAMA_URL` and `OLLAMA_MODEL` in `.env` change where Ollama runs and which
+model is used. Any Ollama model with vision support will work.
 
 ### 4. Optional: GetSongBPM fallback
 
@@ -174,7 +205,8 @@ src/shared/types.ts       JSON shapes shared by server and browser
 src/server/index.ts       Express routes (/auth/*, /api/*)
 src/server/spotify.ts     PKCE login, token refresh, playlist sync, push to Spotify
 src/server/lookup.ts      ReccoBeats + GetSongBPM background lookup
-src/server/screenshots.ts Claude vision extraction of BPM/key from screenshots
+src/server/screenshots.ts Screenshot reading: shared prompt, Claude reader, track matching
+src/server/ollama.ts      Screenshot reading with a local Ollama model
 src/server/db.ts          SQLite schema and the source-priority logic
 src/server/sets.ts        Set storage and pushing
 src/web/                  React UI (Library, SetPanel, ScreenshotImport, CurveChart)

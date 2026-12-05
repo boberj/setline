@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { parseKey } from "../../shared/music";
-import type { PlaylistView, ScreenshotRow, StatusView, TrackView } from "../../shared/types";
+import type { PlaylistView, ScreenshotReader, ScreenshotRow, StatusView, TrackView } from "../../shared/types";
 import { api } from "../api";
 import { artistLine, KeyBadge } from "./bits";
 
@@ -15,10 +15,9 @@ import { artistLine, KeyBadge } from "./bits";
 
 interface Shot {
   name: string;
-  /** data: URL, used for the preview thumbnail. */
+  file: Blob;
+  /** Object URL for the preview thumbnail. */
   preview: string;
-  mediaType: "image/jpeg";
-  data: string;
 }
 
 /** Review state for one extracted row. */
@@ -30,21 +29,27 @@ interface ReviewRow extends ScreenshotRow {
 
 /**
  * Shrink a screenshot before upload. Retina screenshots can be 5000+ pixels
- * wide and several MB, but text stays readable at ~2400px, and smaller images
- * are cheaper and faster for Claude to read.
+ * wide and several MB, but text stays readable at ~2000px, and smaller images
+ * are cheaper and faster to read. Local models get slightly smaller images,
+ * because every pixel costs them processing time.
  */
-async function prepareImage(file: Blob, name: string): Promise<Shot> {
+async function prepareImage(file: Blob, maxSide: number): Promise<{ mediaType: "image/jpeg"; data: string }> {
   const bitmap = await createImageBitmap(file);
-  const scale = Math.min(1, 2400 / Math.max(bitmap.width, bitmap.height));
+  const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
   const canvas = document.createElement("canvas");
   canvas.width = Math.round(bitmap.width * scale);
   canvas.height = Math.round(bitmap.height * scale);
   canvas.getContext("2d")!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
   const url = canvas.toDataURL("image/jpeg", 0.9);
-  return { name, preview: url, mediaType: "image/jpeg", data: url.slice(url.indexOf(",") + 1) };
+  return { mediaType: "image/jpeg", data: url.slice(url.indexOf(",") + 1) };
 }
 
-const BATCH = 5; // screenshots per request to Claude
+/** Per-reader settings: screenshots per request and the resize limit. */
+const READERS: Record<ScreenshotReader, { batch: number; maxSide: number }> = {
+  claude: { batch: 5, maxSide: 2400 },
+  // One at a time, so the progress message moves while a slow local model works.
+  ollama: { batch: 1, maxSide: 1920 },
+};
 
 export function ScreenshotImport({ status, bump }: { status: StatusView; bump: () => void }) {
   const [playlists, setPlaylists] = useState<PlaylistView[]>([]);
@@ -55,6 +60,16 @@ export function ScreenshotImport({ status, bump }: { status: StatusView; bump: (
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
+  // Default to whichever reader is ready; remember the choice between visits.
+  const [reader, setReaderState] = useState<ScreenshotReader>(() => {
+    const saved = localStorage.getItem("screenshotReader") as ScreenshotReader | null;
+    if (saved) return saved;
+    return !status.claudeConfigured && status.ollama.reachable ? "ollama" : "claude";
+  });
+  const setReader = (r: ScreenshotReader) => {
+    localStorage.setItem("screenshotReader", r);
+    setReaderState(r);
+  };
 
   useEffect(() => {
     api<PlaylistView[]>("/api/playlists").then((ps) => setPlaylists(ps.filter((p) => p.syncedCount != null)));
@@ -67,8 +82,7 @@ export function ScreenshotImport({ status, bump }: { status: StatusView; bump: (
 
   const addFiles = async (files: Iterable<File>) => {
     const images = [...files].filter((f) => f.type.startsWith("image/"));
-    const prepared = await Promise.all(images.map((f) => prepareImage(f, f.name || "pasted image")));
-    setShots((s) => [...s, ...prepared]);
+    setShots((s) => [...s, ...images.map((f) => ({ name: f.name || "pasted image", file: f, preview: URL.createObjectURL(f) }))]);
   };
 
   // Paste screenshots straight from the clipboard (Cmd/Ctrl+V anywhere on the page).
@@ -85,11 +99,17 @@ export function ScreenshotImport({ status, bump }: { status: StatusView; bump: (
     setMessage(null);
     const all: ScreenshotRow[] = [];
     try {
-      for (let i = 0; i < shots.length; i += BATCH) {
-        setBusy(`Reading screenshots ${i + 1}–${Math.min(i + BATCH, shots.length)} of ${shots.length}…`);
-        const batch = shots.slice(i, i + BATCH);
+      const { batch: size, maxSide } = READERS[reader];
+      for (let i = 0; i < shots.length; i += size) {
+        const last = Math.min(i + size, shots.length);
+        setBusy(
+          `Reading screenshot${size > 1 ? `s ${i + 1}–${last}` : ` ${i + 1}`} of ${shots.length} with ${
+            reader === "ollama" ? `${status.ollama.model} (local models can take a minute or more each)` : "Claude"
+          }…`,
+        );
+        const images = await Promise.all(shots.slice(i, last).map((s) => prepareImage(s.file, maxSide)));
         const result = await api<ScreenshotRow[]>("/api/screenshots/extract", {
-          body: { playlistId: playlistId || null, images: batch.map(({ mediaType, data }) => ({ mediaType, data })) },
+          body: { playlistId: playlistId || null, reader, images },
         });
         all.push(...result);
       }
@@ -142,10 +162,32 @@ export function ScreenshotImport({ status, bump }: { status: StatusView; bump: (
   return (
     <section className="panel screenshot-import">
       <h2>Import BPM & key from Spotify Mix-mode screenshots</h2>
-      {!status.claudeConfigured && (
+      <div className="row gap wrap">
+        <span className="muted">Read screenshots with:</span>
+        <label>
+          <input type="radio" name="reader" checked={reader === "claude"} onChange={() => setReader("claude")} /> Claude (API, most
+          accurate, ~1–2¢ per screenshot)
+        </label>
+        <label>
+          <input type="radio" name="reader" checked={reader === "ollama"} onChange={() => setReader("ollama")} /> Ollama on this
+          computer (free, private, slower): <code>{status.ollama.model}</code>
+        </label>
+      </div>
+      {reader === "claude" && !status.claudeConfigured && (
         <div className="notice warn">
-          Reading screenshots uses Claude. Add <code>ANTHROPIC_API_KEY</code> to <code>.env</code> (or run{" "}
-          <code>ant auth login</code> once) and restart the server.
+          Claude needs credentials: add <code>ANTHROPIC_API_KEY</code> to <code>.env</code> (or run <code>ant auth login</code>{" "}
+          once) and restart the server.
+        </div>
+      )}
+      {reader === "ollama" && !status.ollama.reachable && (
+        <div className="notice warn">
+          Ollama isn't running. Install it from <a href="https://ollama.com/download">ollama.com/download</a>, start it, then reload
+          this page.
+        </div>
+      )}
+      {reader === "ollama" && status.ollama.reachable && !status.ollama.installed && (
+        <div className="notice warn">
+          The model isn't downloaded yet. Run <code>ollama pull {status.ollama.model}</code>, then reload this page.
         </div>
       )}
       <ol className="steps">
@@ -206,7 +248,11 @@ export function ScreenshotImport({ status, bump }: { status: StatusView; bump: (
             Clear
           </button>
         )}
-        <span className="muted">Each screenshot costs roughly one or two US cents in Claude API usage.</span>
+        <span className="muted">
+          {reader === "claude"
+            ? "Each screenshot costs roughly one or two US cents in Claude API usage."
+            : "Runs on your computer: free, but check the rows carefully before saving."}
+        </span>
       </div>
       {(busy || message) && (
         <div className="notice" role="status">

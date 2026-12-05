@@ -7,6 +7,7 @@ import type { PlaylistView, StatusView } from "../shared/types";
 import { config } from "./config";
 import { db, getTrackViews, libraryTrackIds, playlistTrackIds, setTrackAttrs } from "./db";
 import { lookupProgress, startLookup } from "./lookup";
+import { ollamaStatus } from "./ollama";
 import { extractFromScreenshots } from "./screenshots";
 import { createSet, deleteSet, getSet, listSets, pushSet, updateSet } from "./sets";
 import {
@@ -69,7 +70,7 @@ app.post("/auth/logout", (_req, res) => {
   res.json({ ok: true });
 });
 
-app.get("/api/status", (_req, res) => {
+app.get("/api/status", async (_req, res) => {
   const user = currentUser();
   const status: StatusView = {
     loggedIn: Boolean(user),
@@ -78,6 +79,7 @@ app.get("/api/status", (_req, res) => {
     redirectUri: config.spotifyRedirectUri,
     getSongBpmConfigured: Boolean(config.getSongBpmApiKey),
     claudeConfigured: config.hasAnthropicKey || fs.existsSync(path.join(process.env.HOME ?? "", ".config/anthropic")),
+    ollama: await ollamaStatus(),
   };
   res.json(status);
 });
@@ -194,6 +196,7 @@ app.post("/api/screenshots/extract", async (req, res) => {
   const body = parse(
     z.object({
       playlistId: z.string().nullable(),
+      reader: z.enum(["claude", "ollama"]).default("claude"),
       images: z
         .array(z.object({ mediaType: z.enum(["image/png", "image/jpeg", "image/webp", "image/gif"]), data: z.string() }))
         .min(1)
@@ -202,7 +205,7 @@ app.post("/api/screenshots/extract", async (req, res) => {
     req.body,
   );
   const candidates = getTrackViews(body.playlistId ? playlistTrackIds(body.playlistId) : []);
-  res.json(await extractFromScreenshots(body.images, candidates));
+  res.json(await extractFromScreenshots(body.images, candidates, body.reader));
 });
 
 app.post("/api/screenshots/apply", (req, res) => {
