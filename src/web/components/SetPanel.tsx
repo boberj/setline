@@ -485,6 +485,7 @@ export function SetPanel({
     setSets(await api<SetSummary[]>("/api/sets"));
   };
 
+  const player = usePlayer(); // to highlight a suggestion that's playing
   const suggestions = useMemo(() => {
     if (!selectedEntry || wide) return [];
     const inSet = new Set(entries.map((e) => e.track.id));
@@ -493,6 +494,7 @@ export function SetPanel({
   }, [selectedEntry, entries, library, direction, wide]);
 
   const setTrackIds = entries.map((e) => e.track.id);
+  const suggestionIds = suggestions.map((x) => x.track.id);
   const totalMs = entries.reduce((sum, e) => sum + e.track.durationMs, 0);
   const bpms = entries.map((e) => e.track.bpm).filter((b): b is number => b != null);
   const labels = entries.map((e) => `${e.track.name} – ${artistLine(e.track)}`);
@@ -674,11 +676,13 @@ export function SetPanel({
                 <div className="muted">Sync playlists and find BPM/key to get suggestions.</div>
               ) : (
                 <ul>
-                  {suggestions.map(({ track, transition: t }) => (
-                    <li key={track.id}>
+                  {suggestions.map(({ track, transition: t }, i) => (
+                    <li key={track.id} className={player.now?.trackId === track.id ? "playing" : undefined}>
                       <button className="add" onClick={() => void insert({ tracks: [track], skipExisting: false })} title="Insert after the selected track">
                         +
                       </button>
+                      {/* Plays the suggestions from here, so ⏭ moves on to the next one. */}
+                      <PlayButton trackIds={suggestionIds} index={i} label={track.name} />
                       <span className="sugg-title">
                         {track.name} <span className="muted">– {artistLine(track)}</span>
                       </span>

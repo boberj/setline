@@ -154,8 +154,9 @@ button.remove:hover { color: #ff8a8a; }
 .verdict-unknown .verdict-icon, .verdict-unknown .verdict-word { color: var(--text-secondary); }
 
 .suggestions ul { list-style: none; padding: 0; margin: 0; }
-.suggestions li { display: grid; grid-template-columns: 28px 1fr 52px 36px 66px; grid-template-rows: auto auto; align-items: center; gap: 0 8px; padding: 4px 0; border-bottom: 1px solid #242424; }
-.suggestions li .transition { grid-column: 2 / 6; padding: 0; }
+.suggestions li { display: grid; grid-template-columns: 28px 26px minmax(0, 1fr) 52px 36px 74px; grid-template-rows: auto auto; align-items: center; gap: 0 8px; padding: 4px 0; border-bottom: 1px solid #242424; }
+.suggestions li .transition { grid-column: 3 / 7; padding: 0; }
+.suggestions li.playing .sugg-title { color: var(--accent); font-weight: 600; }
 .sugg-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ---- Screenshot import --------------------------------------------------- */
