@@ -1,7 +1,7 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { useEffect, useRef, useState } from "react";
 import type { TagView, TrackView } from "../../shared/types";
 import { api } from "../api";
+import { Popover } from "./Popover";
 
 /**
  * Genre/style tags: Discogs styles (outlined chips) and your own (filled).
@@ -76,12 +76,7 @@ export function TagCell({
   );
 }
 
-/**
- * The editor popover. It's rendered into <body> so the table's scrolling
- * doesn't clip it, and it stops events from reaching the row underneath
- * (React passes events up through a portal to the component tree), so typing
- * and clicking here never select, drag or add the track.
- */
+/** The editor, in a Popover under the Tags cell. */
 function TagEditor({
   track,
   allTags,
@@ -98,34 +93,8 @@ function TagEditor({
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [pos, setPos] = useState({ top: 0, left: 0 });
-  const box = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
-  // The latest onClose, so the listener below is added once, not on every render.
-  const close = useRef(onClose);
-  close.current = onClose;
-
-  // Place it under the cell, kept inside the window.
-  useLayoutEffect(() => {
-    if (!anchor || !box.current) return;
-    const a = anchor.getBoundingClientRect();
-    const b = box.current.getBoundingClientRect();
-    const below = a.bottom + 4 + b.height < window.innerHeight;
-    setPos({
-      top: below ? a.bottom + 4 : Math.max(8, a.top - 4 - b.height),
-      left: Math.min(Math.max(8, a.left), window.innerWidth - b.width - 8),
-    });
-  }, [anchor, track]);
-
-  useEffect(() => {
-    input.current?.focus();
-    const outside = (e: PointerEvent) => {
-      const target = e.target as Node;
-      if (!box.current?.contains(target) && !anchor?.contains(target)) close.current();
-    };
-    document.addEventListener("pointerdown", outside);
-    return () => document.removeEventListener("pointerdown", outside);
-  }, [anchor]);
+  useEffect(() => input.current?.focus(), []);
 
   const apply = async (edit: TagEdit) => {
     setBusy(true);
@@ -154,24 +123,9 @@ function TagEditor({
   const discogs = track.tags.filter((t) => t.source === "discogs");
   const have = new Set(track.tags.map((t) => t.name.toLowerCase()));
   const suggestions = allTags.filter((t) => !have.has(t.toLowerCase()));
-  const stop = (e: React.SyntheticEvent) => e.stopPropagation();
 
-  return createPortal(
-    <div
-      ref={box}
-      className="tag-editor"
-      role="dialog"
-      aria-label={`Tags of ${track.name}`}
-      style={{ top: pos.top, left: pos.left }}
-      onClick={stop}
-      onDoubleClick={stop}
-      onMouseDown={stop}
-      onPointerDown={stop}
-      onKeyDown={(e) => {
-        e.stopPropagation();
-        if (e.key === "Escape") onClose();
-      }}
-    >
+  return (
+    <Popover anchor={anchor} onClose={onClose} className="tag-editor" role="dialog" label={`Tags of ${track.name}`}>
       <div className="tag-editor-head">
         <strong>Tags</strong>
         <span className="muted"> · {track.name}</span>
@@ -256,7 +210,6 @@ function TagEditor({
           </button>
         </div>
       </div>
-    </div>,
-    document.body,
+    </Popover>
   );
 }

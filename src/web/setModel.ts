@@ -240,6 +240,13 @@ export function removeEntry(m: SetModel, list: ListKey, uid: string): SetModel {
   return withSublists(m, setListEntries(sublists(m), list, listEntries(m, list).filter((e) => e.uid !== uid)));
 }
 
+/** Take every copy of a track out of the set or a sublist (an emptied section goes too). */
+export function removeTrackFrom(m: SetModel, list: ListKey, trackId: string): SetModel {
+  const keep = (e: Entry) => e.track.id !== trackId;
+  if (list === SET) return withSublists(m, sublists(m), m.entries.filter(keep));
+  return withSublists(m, setListEntries(sublists(m), list, listEntries(m, list).filter(keep)));
+}
+
 /** Dissolve a section: its tracks stay where they are, as plain set tracks. */
 export function ungroup(m: SetModel, sectionId: string): SetModel {
   const entries = m.entries.map((e) => (e.section === sectionId ? { ...e, section: null } : e));

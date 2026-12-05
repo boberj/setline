@@ -140,7 +140,7 @@ function SublistCard({
         </span>
         <GroupName value={g.name} placeholder="Name this list" autoFocus={autoFocus} onSave={(name) => onRename(g.id, name)} />
         <span className="muted small-text nowrap">
-          {g.entries.length} tracks · {formatDuration(total)}
+          {g.entries.length} track{g.entries.length === 1 ? "" : "s"} · {formatDuration(total)}
         </span>
         <button className="small nowrap" disabled={!named || !g.entries.length || pushing} title={pushTitle} onClick={() => onPush(g.id)}>
           {pushing ? "Pushing…" : g.spotifyPlaylistId ? "⇡ Update" : "⇡ Push"}

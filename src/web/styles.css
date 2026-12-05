@@ -341,7 +341,8 @@ button.tag-cell { background: none; border: 1px solid transparent; padding: 1px 
 button.tag-cell:hover, button.tag-cell[aria-expanded="true"] { border-color: var(--border); background: var(--surface-2); }
 .tag-add-hint { font-size: 11px; color: var(--text-secondary); opacity: 0; }
 tr:hover .tag-add-hint, button.tag-cell:focus-visible .tag-add-hint { opacity: 1; }
-.tag-editor { position: fixed; z-index: 1100; width: 320px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-1); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55); display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
+.popover { position: fixed; z-index: 1100; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-1); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55); font-size: 13px; }
+.tag-editor { width: 320px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
 .tag-editor-head { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tag-editor-chips { display: flex; flex-wrap: wrap; gap: 5px; }
 .tag-editor-chips .tag { font-size: 12px; line-height: 20px; padding-right: 2px; }
@@ -352,3 +353,18 @@ tr:hover .tag-add-hint, button.tag-cell:focus-visible .tag-add-hint { opacity: 1
 .error-text { color: var(--critical); font-size: 12px; }
 /* In set and sublist rows the tag column is capped; fade a chip cut off at the edge instead of slicing it. */
 .set-track .tag-chips, .sublist-row .tag-chips { max-width: 100%; -webkit-mask-image: linear-gradient(to left, transparent 0, #000 12px); mask-image: linear-gradient(to left, transparent 0, #000 12px); }
+
+/* The library's "add to" menu (like Spotify's +). */
+button.add.used { color: var(--good); border-color: #1f5c2a; }
+.add-menu { width: 280px; padding: 6px 0; }
+.add-menu-head { padding: 4px 12px 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text-secondary); }
+.add-menu-head strong { color: var(--text-primary); font-weight: 600; }
+.add-menu-section { padding: 8px 12px 2px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-secondary); border-top: 1px solid var(--border); margin-top: 4px; }
+.add-item { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 12px; background: none; border: none; border-radius: 0; text-align: left; color: var(--text-primary); }
+.add-item:hover:not(:disabled), .add-item:focus-visible { background: var(--surface-2); outline: none; }
+.add-item:disabled { opacity: 0.45; }
+.add-item.new { border-top: 1px solid var(--border); margin-top: 4px; padding-top: 8px; }
+.add-check { width: 16px; flex: none; text-align: center; color: var(--good); font-weight: 700; }
+.add-item.new .add-check { color: var(--accent); }
+.add-label { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.add-menu-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px 2px; border-top: 1px solid var(--border); margin-top: 4px; font-size: 12px; }

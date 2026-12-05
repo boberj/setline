@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { formatDuration, harmonicSort, suggestNext, transition, type EnergyDirection } from "../../shared/music";
 import type { SetDetail, SetSummary, TrackView } from "../../shared/types";
-import type { AddRequest } from "../addRequest";
+import { isRemove, NEW_SUBLIST, type AddRequest, type ListRequest, type ListSummary } from "../addRequest";
 import { api } from "../api";
 import { PREVIEW_LEAD_MS, usePlayer } from "../player";
 import { clickSelect, emptySelection, selectOnly, type RowSelection } from "../rowSelection";
@@ -18,6 +18,7 @@ import {
   moveTracks,
   newGroupId,
   removeEntry,
+  removeTrackFrom,
   reuseUids,
   sectionRange,
   SET,
@@ -65,17 +66,20 @@ export function SetPanel({
   onPendingHandled,
   onSelectionChange,
   onTrackIdsChange,
+  onListsChange,
 }: {
   version: number;
   /** All synced tracks: the pool for suggestions. */
   library: TrackView[];
   /** Library hidden: the set takes the left half and sublists the right. */
   wide: boolean;
-  /** Tracks the library asked to add (handled here, then cleared). */
-  pendingAdd: AddRequest | null;
+  /** What the library asked for: add tracks somewhere, or remove one (handled here, then cleared). */
+  pendingAdd: ListRequest | null;
   onPendingHandled: () => void;
   onSelectionChange: (track: TrackView | null) => void;
   onTrackIdsChange: (ids: Set<string>) => void;
+  /** The set and its sublists with their tracks, for the library's "add to" menu (null: no set yet). */
+  onListsChange: (lists: ListSummary[] | null) => void;
 }) {
   const [sets, setSets] = useState<SetSummary[]>([]);
   const [setId, setSetId] = useState<number | null>(() => Number(localStorage.getItem("currentSet")) || null);
@@ -150,6 +154,17 @@ export function SetPanel({
     [model],
   );
   useEffect(() => onTrackIdsChange(usedIds), [usedIds]); // eslint-disable-line react-hooks/exhaustive-deps
+  const listSummaries = useMemo<ListSummary[] | null>(
+    () =>
+      setId == null
+        ? null
+        : [
+            { key: SET, name: detail?.name ?? "Set", trackIds: new Set(model.entries.map((e) => e.track.id)) },
+            ...sublists(model).map((g) => ({ key: g.id, name: g.name, trackIds: new Set(g.entries.map((e) => e.track.id)) })),
+          ],
+    [model, setId, detail?.name],
+  );
+  useEffect(() => onListsChange(listSummaries), [listSummaries]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** Apply a change locally right away, and save it to the server in the background (in order). */
   const save = (next: SetModel) => {
@@ -210,10 +225,30 @@ export function SetPanel({
     save(next);
   };
 
-  // Handle "add" requests coming from the library table.
+  /** A request from the library: add to the set or a sublist (maybe a new one), or remove a track from one. */
+  const handleRequest = async (r: ListRequest) => {
+    const m = modelRef.current;
+    if (isRemove(r)) {
+      save(removeTrackFrom(m, r.from, r.remove));
+      return;
+    }
+    const to = r.to ?? SET;
+    if (to === SET) return insert(r);
+    if (setId == null) return; // sublists belong to a set
+    if (to === NEW_SUBLIST) {
+      const id = newGroupId();
+      setFocusGroup(id); // so you can name it straight away
+      save(addToSublist(m, { newList: id }, r.tracks, 0));
+      return;
+    }
+    const list = findGroup(m, to);
+    if (list) save(addToSublist(m, to, r.tracks, list.entries.length)); // at the end of the list
+  };
+
+  // Handle requests coming from the library table.
   useEffect(() => {
     if (!pendingAdd) return;
-    void insert(pendingAdd);
+    void handleRequest(pendingAdd);
     onPendingHandled();
   }, [pendingAdd]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -579,7 +614,7 @@ export function SetPanel({
               aria-label="Set name"
             />
             <span className="muted">
-              {entries.length} tracks · {formatDuration(totalMs)}
+              {entries.length} track{entries.length === 1 ? "" : "s"} · {formatDuration(totalMs)}
               {bpms.length > 0 && ` · ${Math.round(Math.min(...bpms))}–${Math.round(Math.max(...bpms))} BPM`}
             </span>
           </div>

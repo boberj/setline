@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
 import { bpmInRange, formatDuration, keyRelation, splitCamelot, type MixAttrs } from "../../shared/music";
 import type { LookupProgress, PlaylistView, StatusView, TrackView } from "../../shared/types";
-import type { AddRequest } from "../addRequest";
+import type { ListRequest, ListSummary } from "../addRequest";
 import { api } from "../api";
 import { usePlayer } from "../player";
 import { endTrackDrag, startTrackDrag } from "../trackDrag";
 import { useListSelection } from "../useListSelection";
 import { saveManualField } from "../trackEdit";
 import { artistLine, EditableCell, EnergyPicker, KeyBadge, SourceTag, sourcesTooltip } from "./bits";
+import { AddButton } from "./AddMenu";
 import { PlayButton, usePlayTrack } from "./PlayerBar";
 import { TagCell } from "./Tags";
 
@@ -26,6 +27,7 @@ export function Library({
   bump,
   reference,
   inSet,
+  lists,
   onAdd,
 }: {
   status: StatusView;
@@ -36,7 +38,9 @@ export function Library({
   reference: (MixAttrs & { name: string }) | null;
   /** IDs of tracks already in the current set or its sublists (shown dimmed, optionally hidden). */
   inSet: Set<string>;
-  onAdd: (request: AddRequest) => void;
+  /** The set and its sublists, for each row's "add to" menu (null: no set yet). */
+  lists: ListSummary[] | null;
+  onAdd: (request: ListRequest) => void;
 }) {
   const [playlists, setPlaylists] = useState<PlaylistView[]>([]);
   const [source, setSource] = useState<string>("all");
@@ -198,7 +202,6 @@ export function Library({
     return sel.selectedInOrder.map((id) => byId.get(id)!);
   }, [sel.selectedInOrder, visible]);
 
-  const addOne = (t: TrackView) => onAdd({ tracks: [t], skipExisting: false });
   const addSelected = () => {
     if (selectedTracks.length) onAdd({ tracks: selectedTracks, skipExisting: true });
   };
@@ -491,9 +494,7 @@ export function Library({
                 }}
               >
                 <td className="row-actions">
-                  <button className="add" onClick={() => addOne(t)} title="Add to set (or select and press Enter)">
-                    +
-                  </button>
+                  <AddButton track={t} lists={lists} used={inSet.has(t.id)} onRequest={onAdd} />
                   {/* Plays the visible list from here, so ⏭ moves on to the next row. */}
                   <PlayButton trackIds={visibleIds} index={i} label={t.name} />
                 </td>

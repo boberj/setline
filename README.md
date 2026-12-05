@@ -51,7 +51,15 @@ sources disagree, for example one says 124 BPM and another says 62 (half-time).
   dragging a selected track carries the whole selection, and dragging an
   unselected track carries just that one. A multi-track drag skips tracks
   already used (in the set or a sublist); a single track is added even if it's there.
-- **Set builder:** add tracks with **+**, Enter or a drag from the library.
+- **Add to…:** a library row's **+** opens a menu, like Spotify's: the set,
+  each sublist, and **New sublist**. A tick marks the lists that already have
+  the track; click an unticked list to add it there (at the end of a sublist,
+  or after the selected track in the set), or a ticked one to take it out
+  again. The menu stays open so you can tick several; Esc, **Done** or a click
+  elsewhere closes it. **New sublist** starts a list with the track and puts
+  you in its name field. Once a track is in the set or a sublist, its **+**
+  turns into a green ✓.
+- **Set builder:** add tracks with the **+** menu, Enter or a drag from the library.
   Set tracks use the same click, Ctrl+click and Shift+click selection as the
   library. Reorder by dragging a track from anywhere on its row; dragging a
   selected track moves the whole selection. From the keyboard, **Alt+↑/↓**

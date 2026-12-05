@@ -11,6 +11,7 @@ import {
   moveGroup,
   moveTracks,
   removeEntry,
+  removeTrackFrom,
   SET,
   snapOutsideSections,
   sublists,
@@ -144,6 +145,17 @@ describe("other edits", () => {
     expect(sublists(n).map((g) => g.id)).toEqual(["N", "L"]);
     expect(names(n, "N")).toBe("Z W");
     expect(names(n)).toBe(names(model())); // the set is untouched
+  });
+
+  it("takes every copy of a track out of one list, leaving the others alone", () => {
+    let m = insertTracks(model(), [t("A")], 5, null); // A B C D E A
+    m = addToSublist(m, "L", [t("A")], 0); // L: A X Y
+    expect(names(removeTrackFrom(m, SET, "A"))).toBe("B C:s1 D:s1 E");
+    expect(names(removeTrackFrom(m, SET, "A"), "L")).toBe("A X Y");
+    expect(names(removeTrackFrom(m, "L", "A"), "L")).toBe("X Y");
+    // A section that loses its last track disappears.
+    const n = removeTrackFrom(removeTrackFrom(model(), SET, "C"), SET, "D");
+    expect(findGroup(n, "s1")).toBeUndefined();
   });
 
   it("inserts library tracks and removes rows", () => {

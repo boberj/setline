@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import type { StatusView, TrackView } from "../shared/types";
-import type { AddRequest } from "./addRequest";
+import type { ListRequest, ListSummary } from "./addRequest";
 import { api } from "./api";
 import { PlayerProvider } from "./player";
 import { EnergyLegend } from "./components/bits";
@@ -27,7 +27,9 @@ export function App() {
   const [library, setLibrary] = useState<TrackView[]>([]);
   const [selected, setSelected] = useState<TrackView | null>(null);
   const [inSet, setInSet] = useState<Set<string>>(new Set());
-  const [pendingAdd, setPendingAdd] = useState<AddRequest | null>(null);
+  const [pendingAdd, setPendingAdd] = useState<ListRequest | null>(null);
+  // The set and its sublists, for the library's "add to" menu.
+  const [lists, setLists] = useState<ListSummary[] | null>(null);
   // Hiding the library gives the set the whole width, with sublists beside it. Remembered.
   const [libraryHidden, setLibraryHidden] = useState(() => localStorage.getItem("libraryHidden") === "1");
   const toggleLibrary = () =>
@@ -105,6 +107,7 @@ export function App() {
               bump={bump}
               reference={selected}
               inSet={inSet}
+              lists={lists}
               onAdd={setPendingAdd}
             />
             )}
@@ -116,6 +119,7 @@ export function App() {
               onPendingHandled={() => setPendingAdd(null)}
               onSelectionChange={setSelected}
               onTrackIdsChange={setInSet}
+              onListsChange={setLists}
             />
           </main>
         ) : (
