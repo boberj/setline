@@ -218,6 +218,22 @@ export function insertTracks(m: SetModel, tracks: TrackView[], index: number, se
   return { ...m, entries: [...m.entries.slice(0, index), ...added, ...m.entries.slice(index)] };
 }
 
+/**
+ * Add library tracks to a sublist at `index`, or start a new unnamed list
+ * with them (`{ newList: id }`, shown first). For the set, use insertTracks.
+ */
+export function addToSublist(m: SetModel, to: ListKey | { newList: string }, tracks: TrackView[], index: number): SetModel {
+  const added = tracks.map((t) => entry(t));
+  if (typeof to !== "string") {
+    const fresh: Group = { id: to.newList, kind: "sublist", name: "", collapsed: false, spotifyPlaylistId: null, entries: added };
+    return withSublists(m, [fresh, ...sublists(m)]);
+  }
+  const target = findGroup(m, to);
+  if (!target || target.kind !== "sublist") return m;
+  const entries = [...target.entries.slice(0, index), ...added, ...target.entries.slice(index)];
+  return withSublists(m, setListEntries(sublists(m), to, entries));
+}
+
 /** Remove one row from the set or a sublist. */
 export function removeEntry(m: SetModel, list: ListKey, uid: string): SetModel {
   if (list === SET) return withSublists(m, sublists(m), m.entries.filter((e) => e.uid !== uid));

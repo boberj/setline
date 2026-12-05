@@ -67,13 +67,18 @@ sources disagree, for example one says 124 BPM and another says 62 (half-time).
 - **Harmonic sort:** keeps your opening track and reorders the rest for the
   smoothest flow. It can be undone. It's turned off while the set has sections, because it
   would have to break them up.
-- **Full-width set and sublists:** press **Hide library** (top bar) and the
-  set takes the left half of the screen, with a **Sublists** area on the right.
-  The choice is remembered. Sublists are side lists for tracks you've taken out
-  of the set: alternatives, maybes, a closing run. They're saved with the set.
+- **Sublists:** side lists for tracks you've taken out of the set:
+  alternatives, maybes, a closing run. They're saved with the set. With the
+  library open, the right side is split halfway down: the set on top, the
+  **Sublists** area below. Press **Hide library** (top bar) for more room: the
+  set then takes the left half of the screen and the sublists the right half.
+  The choice is remembered.
   - **Create a list:** drag one or more set tracks onto **+ New sublist**. They
     leave the set and start a new, unnamed list whose name field is ready for
     typing. Clicking the button makes an empty list.
+  - **From the library:** drag library tracks into a list, or onto
+    **+ New sublist** to start one. As with the set, a multi-track drag skips
+    tracks the list already has.
   - **Move tracks:** drag tracks from the set into any list, between lists, or
     back into the set. A move never copies: tracks always leave where they
     were. Drag a list by its header (⠿) to reorder the lists.
@@ -91,7 +96,7 @@ sources disagree, for example one says 124 BPM and another says 62 (half-time).
     join it. Sections are part of the set: they're played and pushed with it,
     and don't get a playlist of their own.
 
-  Suggest next is hidden in this view, to leave the space for the lists.
+  With the library hidden, Suggest next is left out to make room for the lists.
 - **Playback in the browser** (Spotify's Web Playback SDK, Premium only):
   press **▶** on a set track (or double-click it) to play the set from there;
   on the track that's already playing it pauses or resumes. **⏭** carries on

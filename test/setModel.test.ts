@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { SetDetail, TrackView } from "../src/shared/types";
 import {
+  addToSublist,
   createSublist,
   deleteSublist,
   findGroup,
@@ -135,6 +136,14 @@ describe("other edits", () => {
     const gone = deleteSublist(model(), "L", "discard");
     expect(names(gone)).toBe("A B C:s1 D:s1 E");
     expect(sublists(gone)).toEqual([]);
+  });
+
+  it("adds library tracks to a sublist, or to a new one", () => {
+    expect(names(addToSublist(model(), "L", [t("Z")], 1), "L")).toBe("X Z Y");
+    const n = addToSublist(model(), { newList: "N" }, [t("Z"), t("W")], 0);
+    expect(sublists(n).map((g) => g.id)).toEqual(["N", "L"]);
+    expect(names(n, "N")).toBe("Z W");
+    expect(names(n)).toBe(names(model())); // the set is untouched
   });
 
   it("inserts library tracks and removes rows", () => {

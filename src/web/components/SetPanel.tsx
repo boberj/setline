@@ -6,6 +6,7 @@ import { api } from "../api";
 import { PREVIEW_LEAD_MS, usePlayer } from "../player";
 import { clickSelect, emptySelection, selectOnly, type RowSelection } from "../rowSelection";
 import {
+  addToSublist,
   createSublist,
   deleteSublist,
   findGroup,
@@ -240,14 +241,14 @@ export function SetPanel({
       return { kind: "sublists", position, line: { top, left: r.left, width: r.width } };
     }
 
-    if (payload.kind === "tracks" && el.closest('[data-drop="new"]')) return { kind: "new" };
+    // Tracks (from the set, a list or the library) onto "+ New sublist".
+    if (el.closest('[data-drop="new"]')) return { kind: "new" };
 
     let zone = el.closest<HTMLElement>("[data-list]");
     // Anywhere else over the set column (its header, the curves, …) means "at the end of the set".
     if (!zone && el.closest('[data-zone="set"]')) zone = listRef.current;
     if (!zone) return null;
     const list = zone.dataset.list!;
-    if (payload.kind === "library" && list !== SET) return null;
     let index = rowIndexAt(zone, y);
     let section: string | null = null;
     if (list === SET) {
@@ -299,13 +300,20 @@ export function SetPanel({
   // Library tracks dragged in with the browser's own drag and drop.
   const onPanelDragOver = (e: React.DragEvent) => {
     if (!isTrackDrag(e)) return; // not ours (e.g. a file from the desktop): don't accept it
-    e.preventDefault(); // this is what tells the browser a drop is allowed here
-    e.dataTransfer.dropEffect = "copy";
     const zone = listRef.current;
+    const overSet = (e.target as HTMLElement).closest('[data-zone="set"]');
     const t =
       hitTest(e.clientX, e.clientY, { kind: "library" }) ??
-      (zone ? { kind: "list" as const, list: SET, index: entries.length, section: null, line: lineAt(zone, entries.length, null) } : null);
-    if (t?.index !== libDrop?.index || t?.section !== libDrop?.section || !libDrop) setLibDrop(t);
+      // Anywhere else over the set's half: at the end of the set.
+      (overSet && zone ? { kind: "list" as const, list: SET, index: entries.length, section: null, line: lineAt(zone, entries.length, null) } : null);
+    if (!t) {
+      // Over the sublists' empty space or headers: no drop here.
+      if (libDrop) setLibDrop(null);
+      return;
+    }
+    e.preventDefault(); // this is what tells the browser a drop is allowed here
+    e.dataTransfer.dropEffect = "copy";
+    if (t.kind !== libDrop?.kind || t.list !== libDrop?.list || t.index !== libDrop?.index || t.section !== libDrop?.section) setLibDrop(t);
   };
   const onPanelDragLeave = (e: React.DragEvent) => {
     // dragleave also fires when moving between children; only clear when truly leaving the panel.
@@ -317,9 +325,34 @@ export function SetPanel({
     const tracks = takeDraggedTracks();
     const t = libDrop;
     setLibDrop(null);
+    if (tracks?.length && t && (t.kind === "new" || (t.kind === "list" && t.list !== SET))) {
+      addLibraryToSublist(tracks, t);
+      return;
+    }
     // Like the "Add selected" button: a multi-track drag skips tracks already in
     // the set; dragging a single track adds it even if it's there (repeats are allowed).
     if (tracks?.length) void insert({ tracks, skipExisting: tracks.length > 1, position: t?.index ?? entries.length }, t?.section ?? null);
+  };
+
+  /**
+   * Library tracks dropped on a sublist or on "+ New sublist". As with the set,
+   * a multi-track drag skips tracks already in that list.
+   */
+  const addLibraryToSublist = (tracks: TrackView[], t: DropTarget) => {
+    const m = modelRef.current;
+    const existing = new Set(t.kind === "list" ? listEntries(m, t.list!).map((e) => e.track.id) : []);
+    const toAdd = tracks.length > 1 ? tracks.filter((x) => !existing.has(x.id) && existing.add(x.id)) : tracks;
+    const skipped = tracks.length - toAdd.length;
+    if (!toAdd.length) {
+      setListMessage(`All ${tracks.length} tracks are already in that list.`);
+      return;
+    }
+    setListMessage(skipped ? `Added ${toAdd.length} (${skipped} already in the list were skipped).` : null);
+    if (t.kind === "new") {
+      const id = newGroupId();
+      setFocusGroup(id);
+      save(addToSublist(m, { newList: id }, toAdd, 0));
+    } else save(addToSublist(m, t.list!, toAdd, t.index!));
   };
 
   // -------------------------------------------------------------------------
@@ -493,7 +526,7 @@ export function SetPanel({
   };
 
   const setColumn = (
-    <div className="set-col" data-zone="set" data-scroll={wide ? "" : undefined}>
+    <div className="set-col" data-zone="set" data-scroll>
       <div className="panel-head">
         <h2>Set</h2>
         <div className="row gap">
@@ -628,7 +661,7 @@ export function SetPanel({
           </ol>
           {entries.length === 0 && (
             <div className="empty">
-              Empty set: add tracks from the library with +, or drag them here{wide ? " (or back from a sublist)" : ""}.
+              Empty set: add tracks from the library with +, or drag them here (or back from a sublist).
             </div>
           )}
 
@@ -666,14 +699,14 @@ export function SetPanel({
 
   return (
     <section
-      className={`panel set-panel ${wide ? "wide" : ""} ${libDrop ? "drop-target" : ""}`}
-      data-scroll={wide ? undefined : ""}
+      // Library hidden: set and sublists side by side. Library shown: stacked, half the height each.
+      className={`set-panel ${wide ? "wide" : "stacked"} ${libDrop?.kind === "list" && libDrop.list === SET ? "drop-target" : ""}`}
       onDragOver={onPanelDragOver}
       onDragLeave={onPanelDragLeave}
       onDrop={onPanelDrop}
     >
       {setColumn}
-      {wide && detail && (
+      {detail && (
         <Sublists
           lists={lists}
           setName={detail.name}

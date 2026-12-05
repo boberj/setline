@@ -271,11 +271,16 @@ body.row-dragging, body.row-dragging * { cursor: grabbing !important; user-selec
 .nowrap { white-space: nowrap; }
 .hint { font-size: 12px; line-height: 1.5; margin: 4px 0 0; }
 
-/* Library hidden: the set and its sublists share the width, each scrolling on its own. */
+/*
+ * The set and its sublists are two cards, each scrolling on its own.
+ * Library hidden (.wide): side by side across the whole width.
+ * Library shown (.stacked): the set on top, the sublists below, half the height each.
+ */
 main.builder.wide { grid-template-columns: minmax(0, 1fr); }
-.set-panel:not(.wide) > .set-col { display: flex; flex-direction: column; }
-.set-panel.wide { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding: 0; background: none; border: none; overflow: hidden; }
-.set-panel.wide > .set-col, .sublists-col {
+.set-panel { display: grid; gap: 12px; min-height: 0; overflow: hidden; }
+.set-panel.wide { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.set-panel.stacked { grid-template-rows: repeat(2, minmax(0, 1fr)); }
+.set-panel > .set-col, .sublists-col {
   display: flex; flex-direction: column; min-height: 0; overflow: auto;
   background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 12px;
 }
