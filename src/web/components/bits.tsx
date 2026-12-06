@@ -156,9 +156,8 @@ export function energyBand(level: number): "low" | "mid" | "high" | "peak" {
 
 /**
  * Energy (1–10) drawn as a 10-segment level meter, like the LED meters on a
- * DJ mixer. Used in the set, sublist and suggestion rows, which show no number
- * (it was clutter there); the exact value is in the tooltip and is read out
- * by screen readers. The library's editable meter (EnergyPicker) keeps its number.
+ * DJ mixer, without a number: the exact value is in the tooltip and is read
+ * out by screen readers. The library's editable version is EnergyPicker.
  *
  * - **Length** (how many segments are lit) is the main signal: bars line up in
  *   a column, so scanning down the list compares them instantly.
@@ -214,9 +213,11 @@ export function EnergyLegend() {
 
 /**
  * The energy meter as an input, for the library table. Hovering lights the
- * bars up to the one under the pointer (in that level's colour) and shows its
- * number; clicking sets it as your manual energy. Clicking your own value
- * again clears it, so the value falls back to ReccoBeats/GetSongBPM.
+ * bars up to the one under the pointer (in that level's colour); clicking sets
+ * it as your manual energy. Clicking your own value again clears it, so the
+ * value falls back to the looked-up ones. Like the other meters it shows no
+ * number or source letter: the tooltip lists each source's value, the winner
+ * first, and screen readers hear the value.
  *
  * Keyboard (when focused with Tab): ←/→ or ↓/↑ step, 1–9 and 0 (= 10) jump,
  * Delete clears your value.
@@ -301,7 +302,6 @@ export function EnergyPicker({
           </span>
         ))}
       </span>
-      <span className="energy-num">{shown ?? "–"}</span>
     </span>
   );
 }

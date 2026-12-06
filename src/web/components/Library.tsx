@@ -542,8 +542,7 @@ export function Library({
                     onPick={async (level) =>
                       updateTrack(await saveManualField(t, "energy", level == null ? "" : String(level)))
                     }
-                  />{" "}
-                  <SourceTag source={t.energySource} />
+                  />
                 </td>
                 <td className="tags-col">
                   <TagCell track={t} allTags={tagNames} onChange={updateTags} />

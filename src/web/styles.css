@@ -185,8 +185,6 @@ button.remove:hover { color: #ff8a8a; }
 .energy-cells { display: inline-flex; gap: 2px; }
 .energy-cells span { width: 5px; height: 10px; border-radius: 1.5px; background: var(--energy-track); }
 .energy.compact .energy-cells span { width: 3px; height: 8px; border-radius: 1px; }
-.energy-num { min-width: 1.2em; text-align: right; font-variant-numeric: tabular-nums; color: var(--text-primary); }
-.energy-none .energy-num { color: var(--text-secondary); }
 .energy-low .energy-cells .on, .energy-low .swatch { background: var(--energy-low); }
 .energy-mid .energy-cells .on, .energy-mid .swatch { background: var(--energy-mid); }
 .energy-high .energy-cells .on, .energy-high .swatch { background: var(--energy-high); }
@@ -197,7 +195,6 @@ button.remove:hover { color: #ff8a8a; }
 .energy-pick .energy-cells .hit { width: auto; height: auto; background: none; padding: 6px 1px; display: inline-flex; }
 /* While hovering, the lit bars are a preview: brighten them and underline the number. */
 .energy-pick.hovering .energy-cells .on { filter: brightness(1.2); }
-.energy-pick.hovering .energy-num { text-decoration: underline; text-underline-offset: 3px; }
 .energy-pick.saving { opacity: 0.6; }
 .energy-pick:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .energy-legend { margin-left: 10px; display: inline-flex; gap: 10px; align-items: center; }
