@@ -136,7 +136,7 @@ button.add { padding: 0 7px; line-height: 20px; font-weight: 700; }
   position: fixed; top: -1000px; left: 0; max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   background: var(--accent); color: #fff; font-weight: 600; padding: 4px 10px; border-radius: 12px;
 }
-.set-track { display: grid; grid-template-columns: 18px 26px 22px 32px minmax(0, 1fr) fit-content(30%) 52px 40px 66px 24px; align-items: center; gap: 8px; padding: 4px 6px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-2); cursor: grab; }
+.set-track { display: grid; grid-template-columns: 18px 26px 22px 32px minmax(0, 1fr) fit-content(30%) 52px 40px 48px 24px; align-items: center; gap: 8px; padding: 4px 6px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-2); cursor: grab; }
 .set-item.selected .set-track { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; background: #1e3350; }
 .set-track img, .img-ph { border-radius: 3px; width: 32px; height: 32px; background: #333; }
 .set-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -155,7 +155,7 @@ button.remove:hover { color: #ff8a8a; }
 .verdict-unknown .verdict-icon, .verdict-unknown .verdict-word { color: var(--text-secondary); }
 
 .suggestions ul { list-style: none; padding: 0; margin: 0; }
-.suggestions li { display: grid; grid-template-columns: 28px 26px minmax(0, 1fr) 52px 36px 74px; grid-template-rows: auto auto; align-items: center; gap: 0 8px; padding: 4px 0; border-bottom: 1px solid #242424; }
+.suggestions li { display: grid; grid-template-columns: 28px 26px minmax(0, 1fr) 52px 36px 48px; grid-template-rows: auto auto; align-items: center; gap: 0 8px; padding: 4px 0; border-bottom: 1px solid #242424; }
 .suggestions li .transition { grid-column: 3 / 7; padding: 0; }
 .suggestions li.playing .sugg-title { color: var(--accent); font-weight: 600; }
 .sugg-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -316,7 +316,7 @@ button.collapse { background: none; border: none; padding: 0 4px; color: var(--t
 .sublist-head a { text-decoration: none; }
 .sublist-rows { list-style: none; margin: 0; padding: 4px 6px 6px; }
 .sublist-row {
-  display: grid; grid-template-columns: 14px 24px minmax(0, 1fr) fit-content(30%) 52px 40px 66px 28px 24px; gap: 8px; align-items: center;
+  display: grid; grid-template-columns: 14px 24px minmax(0, 1fr) fit-content(30%) 52px 40px 48px 28px 24px; gap: 8px; align-items: center;
   padding: 4px 6px; border: 1px solid transparent; border-bottom-color: #262626; border-radius: 6px; cursor: grab; user-select: none;
 }
 .sublist-row.selected { border-color: var(--accent); background: #1e3350; }
