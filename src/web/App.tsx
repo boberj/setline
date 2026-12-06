@@ -9,6 +9,8 @@ import { Library } from "./components/Library";
 import { PlayerBar } from "./components/PlayerBar";
 import { ScreenshotImport } from "./components/ScreenshotImport";
 import { SetPanel } from "./components/SetPanel";
+import { Splitter } from "./components/Splitter";
+import { DEFAULT_LAYOUT, splitTracks, useLayout } from "./layout";
 
 /**
  * Top-level layout. Until Spotify is configured and you're logged in, it shows
@@ -33,6 +35,8 @@ export function App() {
   const [lists, setLists] = useState<ListSummary[] | null>(null);
   // Hiding the library gives the set the whole width, with sublists beside it. Remembered.
   const [libraryHidden, setLibraryHidden] = useState(() => localStorage.getItem("libraryHidden") === "1");
+  // Panel sizes, set by dragging the borders between panels. Remembered.
+  const [layout, setLayoutPart] = useLayout();
   const toggleLibrary = () =>
     setLibraryHidden((h) => {
       localStorage.setItem("libraryHidden", h ? "0" : "1");
@@ -110,7 +114,10 @@ export function App() {
         </header>
 
         {tab === "build" ? (
-          <main className={`builder ${libraryHidden ? "wide" : ""}`}>
+          <main
+            className={`builder ${libraryHidden ? "wide" : ""}`}
+            style={libraryHidden ? undefined : { gridTemplateColumns: splitTracks(layout.library) }}
+          >
             {!libraryHidden && (
             <Library
               status={status}
@@ -122,10 +129,23 @@ export function App() {
               onAdd={setPendingAdd}
             />
             )}
+            {!libraryHidden && (
+              <Splitter
+                direction="columns"
+                share={layout.library}
+                defaultShare={DEFAULT_LAYOUT.library}
+                minBefore={360}
+                minAfter={420}
+                label="Resize the library"
+                onChange={(share) => setLayoutPart("library", share)}
+              />
+            )}
             <SetPanel
               version={version}
               library={library}
               wide={libraryHidden}
+              split={libraryHidden ? layout.wide : layout.stacked}
+              onSplitChange={(share) => setLayoutPart(libraryHidden ? "wide" : "stacked", share)}
               pendingAdd={pendingAdd}
               onPendingHandled={() => setPendingAdd(null)}
               onSelectionChange={setSelected}

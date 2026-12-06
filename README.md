@@ -86,6 +86,11 @@ sources disagree, for example one says 124 BPM and another says 62 (half-time).
   **Sublists** area below. Press **Hide library** (top bar) for more room: the
   set then takes the left half of the screen and the sublists the right half.
   The choice is remembered.
+  - **Resize the panels:** drag the border between two panels (the library and
+    the set, or the set and the sublists). You can also focus a border with Tab
+    and use the arrow keys (Shift for bigger steps). Double-click a border to
+    reset it. The sizes are kept in the browser, separately for the layout with
+    the library shown and the one with it hidden.
   - **Create a list:** drag one or more set tracks onto **+ New sublist**. They
     leave the set and start a new, unnamed list whose name field is ready for
     typing. Clicking the button makes an empty list.

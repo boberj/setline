@@ -70,7 +70,7 @@ label input[type="checkbox"] { accent-color: var(--accent); }
 .tab.active { background: var(--surface-2); border-color: var(--border); }
 .user { margin-left: auto; color: var(--text-secondary); }
 main { flex: 1; min-height: 0; overflow: auto; padding: 12px 16px; }
-main.builder { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(380px, 1fr); gap: 12px; overflow: hidden; }
+main.builder { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(380px, 1fr); gap: 0; overflow: hidden; }
 footer { padding: 6px 16px; border-top: 1px solid var(--border); font-size: 12px; }
 
 .panel { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 12px; display: flex; flex-direction: column; min-height: 0; overflow: auto; }
@@ -276,7 +276,7 @@ body.row-dragging, body.row-dragging * { cursor: grabbing !important; user-selec
  * Library shown (.stacked): the set on top, the sublists below, half the height each.
  */
 main.builder.wide { grid-template-columns: minmax(0, 1fr); }
-.set-panel { display: grid; gap: 12px; min-height: 0; overflow: hidden; }
+.set-panel { display: grid; gap: 0; min-height: 0; overflow: hidden; }
 .set-panel.wide { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .set-panel.stacked { grid-template-rows: repeat(2, minmax(0, 1fr)); }
 .set-panel > .set-col, .sublists-col {
@@ -381,3 +381,19 @@ button.add.used { color: var(--good); border-color: #1f5c2a; }
 .beatport-explainer ul { margin: 4px 0 6px; padding-left: 18px; display: flex; flex-direction: column; gap: 3px; }
 .beatport-explainer p { margin: 0 0 4px; }
 .beatport-warning { background: var(--surface-2); border-left: 3px solid var(--warning); padding: 6px 8px; border-radius: 4px; }
+
+/* Draggable borders between panels (Splitter.tsx). The splitter is the gap
+   between two panels: an invisible 12px strip that shows a line when hovered,
+   focused or dragged. */
+:root { --splitter: 12px; }
+.splitter { position: relative; touch-action: none; outline: none; }
+.splitter-columns { cursor: col-resize; }
+.splitter-rows { cursor: row-resize; }
+.splitter::after { content: ""; position: absolute; border-radius: 2px; background: transparent; transition: background 0.12s; }
+.splitter-columns::after { top: 8px; bottom: 8px; left: 5px; width: 2px; }
+.splitter-rows::after { left: 8px; right: 8px; top: 5px; height: 2px; }
+.splitter:hover::after { background: #4a4a4a; }
+.splitter:focus-visible::after, .splitter.dragging::after { background: var(--accent); }
+/* While dragging: keep the resize cursor everywhere, and don't select text. */
+body.resizing-columns, body.resizing-columns * { cursor: col-resize !important; user-select: none; }
+body.resizing-rows, body.resizing-rows * { cursor: row-resize !important; user-select: none; }

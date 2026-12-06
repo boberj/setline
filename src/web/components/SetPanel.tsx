@@ -3,6 +3,7 @@ import { formatDuration, harmonicSort, suggestNext, transition, type EnergyDirec
 import type { LookupProgress, SetDetail, SetSummary, TrackView } from "../../shared/types";
 import { isRemove, NEW_SUBLIST, type AddRequest, type ListRequest, type ListSummary } from "../addRequest";
 import { api } from "../api";
+import { splitTracks } from "../layout";
 import { PREVIEW_LEAD_MS, usePlayer } from "../player";
 import { clickSelect, emptySelection, selectOnly, type RowSelection } from "../rowSelection";
 import {
@@ -38,6 +39,7 @@ import { useRowDrag, type DragPayload, type DropTarget } from "../useRowDrag";
 import { artistLine, EnergyMeter, KeyBadge, TransitionInfo } from "./bits";
 import { CurveChart } from "./CurveChart";
 import { PlayButton, usePlayTrack } from "./PlayerBar";
+import { Splitter } from "./Splitter";
 import { TagChips } from "./Tags";
 import { DeleteSublistDialog, GroupName, Sublists, type RowHandlers } from "./Sublists";
 
@@ -62,6 +64,8 @@ export function SetPanel({
   version,
   library,
   wide,
+  split,
+  onSplitChange,
   pendingAdd,
   onPendingHandled,
   onSelectionChange,
@@ -76,6 +80,9 @@ export function SetPanel({
   library: TrackView[];
   /** Library hidden: the set takes the left half and sublists the right. */
   wide: boolean;
+  /** Share of the space the set gets (width when wide, height when stacked); the sublists get the rest. */
+  split: number;
+  onSplitChange: (share: number) => void;
   /** What the library asked for: add tracks somewhere, or remove one (handled here, then cleared). */
   pendingAdd: ListRequest | null;
   onPendingHandled: () => void;
@@ -796,13 +803,26 @@ export function SetPanel({
 
   return (
     <section
-      // Library hidden: set and sublists side by side. Library shown: stacked, half the height each.
+      // Library hidden: set and sublists side by side. Library shown: stacked.
+      // Either way the border between them can be dragged (sizes kept in localStorage).
+      style={detail ? { [wide ? "gridTemplateColumns" : "gridTemplateRows"]: splitTracks(split) } : undefined}
       className={`set-panel ${wide ? "wide" : "stacked"} ${libDrop?.kind === "list" && libDrop.list === SET ? "drop-target" : ""}`}
       onDragOver={onPanelDragOver}
       onDragLeave={onPanelDragLeave}
       onDrop={onPanelDrop}
     >
       {setColumn}
+      {detail && (
+        <Splitter
+          direction={wide ? "columns" : "rows"}
+          share={split}
+          defaultShare={0.5}
+          minBefore={wide ? 360 : 140}
+          minAfter={wide ? 300 : 120}
+          label={wide ? "Resize the set and the sublists" : "Resize the set and the sublists below it"}
+          onChange={onSplitChange}
+        />
+      )}
       {detail && (
         <Sublists
           lists={lists}
