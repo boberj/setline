@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { formatDuration } from "../../shared/music";
+import type { ListRequest, ListSummary } from "../addRequest";
 import { usePlayer } from "../player";
 import type { RowSelection } from "../rowSelection";
 import type { Entry, Group } from "../setModel";
+import { AddButton } from "./AddMenu";
 import { artistLine, EnergyMeter, KeyBadge } from "./bits";
 import { PlayButton, usePlayTrack } from "./PlayerBar";
 import { TagChips } from "./Tags";
@@ -13,6 +15,10 @@ import { TagChips } from "./Tags";
  * dragging them back returns them. A list can be pushed to Spotify as its own
  * playlist ("<set name> – <list name>"), or dragged into the set by its ⠿ to
  * become a section.
+ *
+ * Each track has the same ✓ "add to" button as the library: it shows every
+ * list the track is in, and adds it to (or takes it out of) the set or any
+ * other list without dragging.
  */
 
 export interface RowHandlers {
@@ -39,6 +45,8 @@ export function Sublists({
   onRename,
   onPush,
   onDelete,
+  listSummaries,
+  onRequest,
 }: {
   lists: Group[];
   setName: string;
@@ -56,6 +64,8 @@ export function Sublists({
   onRename: (id: string, name: string) => void;
   onPush: (id: string) => void;
   onDelete: (id: string) => void;
+  listSummaries: ListSummary[] | null;
+  onRequest: (r: ListRequest) => void;
 }) {
   return (
     <div className="sublists-col" data-zone="sublists" data-scroll>
@@ -86,6 +96,8 @@ export function Sublists({
           onRename={onRename}
           onPush={onPush}
           onDelete={onDelete}
+          listSummaries={listSummaries}
+          onRequest={onRequest}
         />
       ))}
       <p className="muted hint">
@@ -108,6 +120,8 @@ function SublistCard({
   onRename,
   onPush,
   onDelete,
+  listSummaries,
+  onRequest,
 }: {
   group: Group;
   setName: string;
@@ -120,6 +134,8 @@ function SublistCard({
   onRename: (id: string, name: string) => void;
   onPush: (id: string) => void;
   onDelete: (id: string) => void;
+  listSummaries: ListSummary[] | null;
+  onRequest: (r: ListRequest) => void;
 }) {
   const player = usePlayer();
   const playTrack = usePlayTrack();
@@ -187,6 +203,8 @@ function SublistCard({
             <KeyBadge code={e.track.key} />
             <span className="num">{e.track.bpm != null ? e.track.bpm.toFixed(e.track.bpm % 1 ? 1 : 0) : "–"}</span>
             <EnergyMeter value={e.track.energy} compact />
+            {/* Always ✓: the track is in this list, so it's "used". */}
+            <AddButton track={e.track} lists={listSummaries} used onRequest={onRequest} />
             <button className="remove" onClick={() => rows.onRemove(g.id, e.uid)} aria-label={`Remove ${e.track.name} from this list`}>
               ×
             </button>

@@ -316,7 +316,7 @@ button.collapse { background: none; border: none; padding: 0 4px; color: var(--t
 .sublist-head a { text-decoration: none; }
 .sublist-rows { list-style: none; margin: 0; padding: 4px 6px 6px; }
 .sublist-row {
-  display: grid; grid-template-columns: 14px 24px minmax(0, 1fr) fit-content(30%) 52px 40px 66px 24px; gap: 8px; align-items: center;
+  display: grid; grid-template-columns: 14px 24px minmax(0, 1fr) fit-content(30%) 52px 40px 66px 28px 24px; gap: 8px; align-items: center;
   padding: 4px 6px; border: 1px solid transparent; border-bottom-color: #262626; border-radius: 6px; cursor: grab; user-select: none;
 }
 .sublist-row.selected { border-color: var(--accent); background: #1e3350; }

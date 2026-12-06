@@ -59,7 +59,9 @@ sources disagree, for example one says 124 BPM and another says 62 (half-time).
   again. The menu stays open so you can tick several; Esc, **Done** or a click
   elsewhere closes it. **New sublist** starts a list with the track and puts
   you in its name field. Once a track is in the set or a sublist, its **+**
-  turns into a green ✓.
+  turns into a green ✓. Tracks in sublists have the same ✓ button, so you can
+  copy a track to the set or another list, or take it out of its list,
+  without dragging.
 - **Set builder:** add tracks with the **+** menu, Enter or a drag from the library.
   Set tracks use the same click, Ctrl+click and Shift+click selection as the
   library. Reorder by dragging a track from anywhere on its row; dragging a

@@ -236,7 +236,10 @@ export function SetPanel({
     save(next);
   };
 
-  /** A request from the library: add to the set or a sublist (maybe a new one), or remove a track from one. */
+  /**
+   * A request from an "add to" menu (the library's, or a sublist row's): add
+   * to the set or a sublist (maybe a new one), or remove a track from one.
+   */
   const handleRequest = async (r: ListRequest) => {
     const m = modelRef.current;
     if (isRemove(r)) {
@@ -820,6 +823,8 @@ export function SetPanel({
           onRename={(id, name) => save(updateGroup(model, id, { name }))}
           onPush={(id) => void pushGroup(id)}
           onDelete={askDelete}
+          listSummaries={listSummaries}
+          onRequest={(r) => void handleRequest(r)}
         />
       )}
 
