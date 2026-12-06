@@ -11,8 +11,12 @@
  * then your manual edits, then the automatic lookups. ReccoBeats beats
  * GetSongBPM because it matches on the exact Spotify track ID, while GetSongBPM
  * matches on artist + title text and can pick the wrong version.
+ *
+ * Beatport (only when you've logged in to it) sits above both automatic
+ * lookups: its BPM and key come with the exact release you'd buy, and for
+ * electronic music they are what DJ stores and most DJs' libraries show.
  */
-export const SOURCE_PRIORITY = ["screenshot", "manual", "reccobeats", "getsongbpm"] as const;
+export const SOURCE_PRIORITY = ["screenshot", "manual", "beatport", "reccobeats", "getsongbpm"] as const;
 export type AttrSource = (typeof SOURCE_PRIORITY)[number];
 
 export interface SourceValues {
@@ -51,10 +55,12 @@ export interface TrackView {
   hiddenTags: string[];
   /** The Discogs release the tags came from, so a wrong match is easy to spot. */
   tagMatch: TagMatch | null;
+  /** The Beatport track matched to this one (its page, to check the match or buy it). */
+  beatportMatch: TagMatch | null;
 }
 
-/** Where a tag came from: you, or a Discogs release's styles. */
-export type TagSource = "manual" | "discogs";
+/** Where a tag came from: you, a Discogs release's styles, or Beatport's genre and sub-genre. */
+export type TagSource = "manual" | "discogs" | "beatport";
 
 export interface TagView {
   name: string;
@@ -95,6 +101,8 @@ export interface StatusView {
   ollama: { reachable: boolean; model: string; installed: boolean };
   /** Does the current Spotify login include the playback scopes? (If not: log in again.) */
   playbackScopes: boolean;
+  /** The optional Beatport login: null when you're not logged in to Beatport. */
+  beatport: { username: string } | null;
 }
 
 /** Which vision model reads Mix-mode screenshots. */

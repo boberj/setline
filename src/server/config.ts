@@ -29,6 +29,11 @@ export const config = {
   discogsKey: env("DISCOGS_KEY"),
   discogsSecret: env("DISCOGS_SECRET"),
   discogsToken: env("DISCOGS_TOKEN"),
+  /**
+   * Beatport's API address. Only changed by the tests, which point it at a
+   * fake Beatport on this computer; there is no reason to set it otherwise.
+   */
+  beatportApiUrl: (env("BEATPORT_API_URL") || "https://api.beatport.com/v4").replace(/\/+$/, ""),
   /** The Anthropic SDK reads the key itself; we only use this to show status in the UI. */
   hasAnthropicKey: Boolean(env("ANTHROPIC_API_KEY") || env("ANTHROPIC_AUTH_TOKEN") || env("ANTHROPIC_PROFILE")),
   /** Local Ollama server, for reading screenshots without the Claude API. */

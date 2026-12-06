@@ -4,14 +4,18 @@ import { api } from "../api";
 import { Popover } from "./Popover";
 
 /**
- * Genre/style tags: Discogs styles (outlined chips) and your own (filled).
- * In the library the Tags cell opens an editor where you can add your own
- * tags and delete any, Discogs ones included. A deleted Discogs tag stays
- * deleted when tags are looked up again, and can be restored.
+ * Genre/style tags: looked up from Discogs (styles) or Beatport (genre and
+ * sub-genre), shown as outlined chips, and your own (filled). In the library
+ * the Tags cell opens an editor where you can add your own tags and delete
+ * any, looked-up ones included. A deleted looked-up tag stays deleted when
+ * tags are looked up again, and can be restored.
  */
 
-const chipTitle = (tag: TagView, t?: TrackView) =>
-  tag.source === "manual" ? "Added by you" : `From Discogs${t?.tagMatch ? `: ${t.tagMatch.title}` : ""}`;
+const chipTitle = (tag: TagView, t?: TrackView) => {
+  if (tag.source === "manual") return "Added by you";
+  const match = tag.source === "beatport" ? t?.beatportMatch : t?.tagMatch;
+  return `From ${tag.source === "beatport" ? "Beatport" : "Discogs"}${match ? `: ${match.title}` : ""}`;
+};
 
 /** Read-only chips; shows the first `max` and "+N" for the rest. */
 export function TagChips({ track, max = 3 }: { track: TrackView; max?: number }) {
@@ -120,7 +124,7 @@ function TagEditor({
     if (add.length) void apply({ add });
   };
 
-  const discogs = track.tags.filter((t) => t.source === "discogs");
+  const lookedUp = track.tags.filter((t) => t.source !== "manual");
   const have = new Set(track.tags.map((t) => t.name.toLowerCase()));
   const suggestions = allTags.filter((t) => !have.has(t.toLowerCase()));
 
@@ -179,16 +183,16 @@ function TagEditor({
       {error && <div className="error-text">{error}</div>}
 
       <div className="tag-editor-foot muted">
-        {discogs.length > 1 && (
+        {lookedUp.length > 1 && (
           <div>
-            <button className="link" disabled={busy} onClick={() => apply({ remove: discogs.map((t) => t.name) })}>
-              Delete all {discogs.length} Discogs tags
+            <button className="link" disabled={busy} onClick={() => apply({ remove: lookedUp.map((t) => t.name) })}>
+              Delete all {lookedUp.length} looked-up tags
             </button>
           </div>
         )}
         {track.hiddenTags.length > 0 && (
           <div>
-            Deleted from Discogs: {track.hiddenTags.join(", ")} ·{" "}
+            Deleted looked-up tags: {track.hiddenTags.join(", ")} ·{" "}
             <button className="link" disabled={busy} onClick={() => apply({ restore: true })}>
               Restore
             </button>
@@ -203,8 +207,18 @@ function TagEditor({
             </a>
           </div>
         )}
+        {track.beatportMatch && (
+          <div>
+            Beatport match:{" "}
+            <a href={track.beatportMatch.url} target="_blank" rel="noreferrer">
+              {track.beatportMatch.title}
+              {track.beatportMatch.year ? ` (${track.beatportMatch.year})` : ""}
+            </a>
+          </div>
+        )}
         <div className="tag-legend">
-          <span className="tag tag-discogs">Discogs</span> <span className="tag tag-manual">yours</span>
+          <span className="tag tag-discogs">Discogs</span> <span className="tag tag-beatport">Beatport</span>{" "}
+          <span className="tag tag-manual">yours</span>
           <button className="small push-right" onClick={onClose}>
             Done
           </button>

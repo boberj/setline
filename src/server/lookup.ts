@@ -1,7 +1,8 @@
 import { camelotFromPitchClass, parseKey } from "../shared/music";
 import type { LookupProgress } from "../shared/types";
 import { config, discogsAuthorization } from "./config";
-import { db, getTrackViews, setDiscogsTags, setTrackAttrs } from "./db";
+import { beatportLookup, beatportUser } from "./beatport";
+import { db, getTrackViews, setExternalTags, setTrackAttrs, trackIdsInSets } from "./db";
 import { discogsTags } from "./discogs";
 import { normalizeTitle } from "./text";
 
@@ -22,6 +23,10 @@ import { normalizeTitle } from "./text";
  * Genre/style tags come from Discogs, in a separate lookup ("Find tags"),
  * because Discogs is slower: about one track a second (see discogs.ts).
  *
+ * Beatport (BPM, key, genre), when you've logged in to it, is a third lookup,
+ * started from the set panel. It only ever covers tracks in your sets and
+ * sublists, and goes slowly on purpose (see beatport.ts).
+ *
  * Only one lookup runs at a time; the UI polls `progress` to show a bar.
  */
 
@@ -33,13 +38,17 @@ export const lookupProgress = () => progress;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** Start a lookup for the given tracks in the background: BPM/key/energy, or tags. */
-export function startLookup(trackIds: string[], retryMisses: boolean, what: "attrs" | "tags" = "attrs"): void {
+export type LookupKind = "attrs" | "tags" | "beatport";
+
+/** Start a lookup for the given tracks in the background: BPM/key/energy, Discogs tags, or Beatport. */
+export function startLookup(trackIds: string[], retryMisses: boolean, what: LookupKind = "attrs"): void {
   if (progress.running) throw new Error("A lookup is already running.");
   if (what === "tags" && !discogsAuthorization())
     throw new Error("Add DISCOGS_KEY and DISCOGS_SECRET (or DISCOGS_TOKEN) to .env to look up tags (see the README).");
+  if (what === "beatport" && !beatportUser()) throw new Error("Log in to Beatport first.");
   progress = { running: true, total: trackIds.length, done: 0, found: 0, phase: "Starting", error: null };
-  (what === "tags" ? runTagLookup(trackIds, retryMisses) : runLookup(trackIds, retryMisses))
+  const run = what === "tags" ? runTagLookup : what === "beatport" ? runBeatportLookup : runLookup;
+  run(trackIds, retryMisses)
     .catch((err: unknown) => {
       progress.error = err instanceof Error ? err.message : String(err);
     })
@@ -119,10 +128,38 @@ async function runTagLookup(trackIds: string[], retryMisses: boolean): Promise<v
   for (const t of todo) {
     const hit = await discogsTags(t); // paces itself
     if (hit) {
-      setDiscogsTags(t.id, hit.tags, hit.match);
+      setExternalTags(t.id, "discogs", hit.tags, hit.match);
       progress.found++;
     } else {
       recordMiss(t.id, "discogs");
+    }
+    progress.done++;
+  }
+}
+
+/**
+ * Beatport BPM, key and genre for tracks in your sets and sublists that
+ * haven't been looked up yet (or missed, when retrying). Any other track ID
+ * is dropped here, whatever the caller asked for, so Beatport is never asked
+ * about a whole library.
+ */
+async function runBeatportLookup(trackIds: string[], retryMisses: boolean): Promise<void> {
+  const inSets = trackIdsInSets();
+  const looked = (id: string) => Boolean(db.prepare("SELECT 1 FROM tag_matches WHERE track_id = ? AND source = 'beatport'").get(id));
+  const todo = getTrackViews(trackIds.filter((id) => inSets.has(id))).filter(
+    (t) => !looked(t.id) && (retryMisses || !isMiss(t.id, "beatport")),
+  );
+  progress.phase = "Beatport";
+  progress.total = todo.length;
+  progress.done = 0;
+  for (const t of todo) {
+    const hit = await beatportLookup(t); // paces itself
+    if (hit) {
+      setTrackAttrs(t.id, "beatport", { bpm: hit.bpm, key: hit.key, energy: null });
+      setExternalTags(t.id, "beatport", hit.tags, hit.match);
+      progress.found++;
+    } else {
+      recordMiss(t.id, "beatport");
     }
     progress.done++;
   }

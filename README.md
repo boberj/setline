@@ -15,15 +15,16 @@ browser at `http://127.0.0.1:5173`.
 
 Spotify stopped giving new apps BPM, key and energy data in November 2024. Its
 `audio-features` endpoint was closed and has not been replaced. The app
-therefore gathers these values from four sources and keeps each source's
+therefore gathers these values from up to five sources and keeps each source's
 values separately. When sources disagree, the first one in this order wins:
 
 | Priority | Source | Tag | How it gets the data |
 |---|---|---|---|
 | 1 | **Mix-mode screenshots** | S | Spotify's Mix mode shows BPM and key while you edit transitions. You screenshot it, and a vision model reads the values: Claude (Anthropic's API) or a free local model in Ollama. You review every row before saving. |
 | 2 | **Manual edits** | M | Click a BPM or key cell in the library and type a value. For energy, hover the meter (the bars light up to the one under the pointer) and click to set it; click your value again to clear it. |
-| 3 | **ReccoBeats** | R | A free service with no key needed, looked up by exact Spotify track ID. It also provides energy. |
-| 4 | **GetSongBPM** | G | An optional free service, looked up by artist and title. It is only used for tracks still missing data. |
+| 3 | **Beatport** | B | Optional, with your own Beatport login (setup step 4c). Looked up by ISRC, or by artist, title and version, for the tracks in your sets and sublists only. Also provides genre and sub-genre tags. |
+| 4 | **ReccoBeats** | R | A free service with no key needed, looked up by exact Spotify track ID. It also provides energy. |
+| 5 | **GetSongBPM** | G | An optional free service, looked up by artist and title. It is only used for tracks still missing data. |
 
 Hover over a value to see what every source says. A ⚠ next to a title means the
 sources disagree, for example one says 124 BPM and another says 62 (half-time).
@@ -128,12 +129,23 @@ sources disagree, for example one says 124 BPM and another says 62 (half-time).
   - **Editing:** click a track's Tags cell. Type a tag and press Enter (or a
     comma) to add your own; your tags sit alongside the Discogs ones, which
     are outlined while yours are filled. Press × on any tag to delete it, or
-    **Delete all N Discogs tags** to clear a bad match in one go. A deleted
-    Discogs tag stays deleted when tags are looked up again, and **Restore**
+    **Delete all N looked-up tags** to clear a bad match in one go. A deleted
+    Discogs (or Beatport) tag stays deleted when tags are looked up again, and **Restore**
     brings it back. The editor also links the Discogs release it matched, so
     you can check a doubtful one.
   - **Using them:** the **Tag** filter shows the tracks with one tag, and the
     text filter searches tags too. Set and sublist rows show the first tags.
+- **Beatport (optional, read-only):** once you've logged in to Beatport (the
+  **B Beatport** button in the top bar; see setup step 4c), the set panel has
+  **B Look up on Beatport**. It fetches BPM, key, genre and sub-genre for the
+  tracks in the set and its sublists. A track is matched by its ISRC (a code
+  for the exact recording that Spotify and Beatport both carry) when it has
+  one, otherwise by artist and title, picking the version whose length matches
+  Spotify's (so an Extended Mix isn't mistaken for the Radio Edit). Values
+  from Beatport are marked **B**; its genres appear as dashed tag chips that
+  you can delete like Discogs ones, and the tag editor links the matched
+  Beatport track. Each track is looked up once; **Retry the ones Beatport
+  didn't have** asks again for the misses.
 - **Push to Spotify:** saves the set as a private playlist, or updates the one
   pushed earlier. Open it in Spotify, turn on Mix, and fine-tune the
   transitions there.
@@ -258,6 +270,32 @@ free account is enough). Log in to Discogs, open
 
 Both give the same access and rate limit. Restart the server afterwards.
 
+### 4c. Optional: Beatport, with your own login
+
+Beatport has no public API: its API is for partners. Setline can still read
+its catalogue with your own Beatport account (a free one is enough), the way
+Beatport's own API documentation page does. Press **B Beatport** in the top
+bar, read the notes, and log in. Nothing goes in `.env`.
+
+What it does and doesn't do:
+
+- **Read-only.** It only reads catalogue entries (BPM, key, genre). It never
+  touches your account, playlists, cart or purchases.
+- **Light.** It only looks up tracks in your sets and sublists (the server
+  enforces this), each once, one request every two seconds. No crawling.
+- **Your password isn't stored.** The local server passes it to Beatport once
+  to log in and forgets it. Only Beatport's access and refresh tokens are kept,
+  in `data/dj.sqlite`, like the Spotify tokens. They're refreshed as needed;
+  if that fails you're asked to log in again.
+- **Easy to switch off.** Open the same button and press **Log out and switch
+  off**. Tick **Also delete the BPM, keys and tags Beatport supplied** to remove
+  everything Beatport provided as well.
+
+**The risk:** Beatport's terms don't invite apps like this to use its API, and
+Beatport could object or limit your account. The login also depends on how
+Beatport's docs page works today; if Beatport changes it, logging in stops
+working until Setline is updated.
+
 ### 5. Run it
 
 ```bash
@@ -320,13 +358,15 @@ src/shared/music.ts       Camelot parsing, key/BPM compatibility, suggestions, h
 src/shared/types.ts       JSON shapes shared by server and browser
 src/server/index.ts       Express routes (/auth/*, /api/*)
 src/server/spotify.ts     PKCE login, token refresh, playlist sync, push to Spotify
-src/server/lookup.ts      Background lookups: ReccoBeats + GetSongBPM, and Discogs tags
+src/server/lookup.ts      Background lookups: ReccoBeats + GetSongBPM, Discogs tags, and Beatport
 src/server/discogs.ts     Discogs search and picking the release whose styles become tags
+src/server/beatport.ts    Optional Beatport login (tokens only, never the password) and paced catalogue reads
+src/server/beatportMatch.ts  Matching Beatport tracks to Spotify ones; reading BPM, key and genre
 src/server/screenshots.ts Screenshot reading: shared prompt, Claude reader, track matching
 src/server/ollama.ts      Screenshot reading with a local Ollama model
 src/server/db.ts          SQLite schema and the source-priority logic
 src/server/sets.ts        Set storage and pushing
-src/web/                  React UI (Library, SetPanel, Sublists, Tags, ScreenshotImport, CurveChart, PlayerBar)
+src/web/                  React UI (Library, SetPanel, Sublists, Tags, Beatport, ScreenshotImport, CurveChart, PlayerBar)
 src/web/setModel.ts       The set, its sublists and sections as data, and every edit (pure functions)
 src/web/useRowDrag.ts     Pointer dragging for set rows, sublist rows and whole lists/sections
 src/web/rowSelection.ts   Click/Ctrl/Shift selection for the set and the sublists
@@ -334,6 +374,7 @@ src/web/player.tsx        Web Playback SDK wrapper: device, play/pause/seek, cur
 test/music.test.ts        Unit tests for the music logic
 test/setModel.test.ts     Unit tests for moving tracks, lists and sections
 test/discogs.test.ts      Unit tests for choosing a Discogs release
+test/beatport.test.ts     Unit tests for matching Beatport tracks
 ```
 
 Your data lives in `data/dj.sqlite`. Back it up to keep your manual edits and

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { formatDuration, harmonicSort, suggestNext, transition, type EnergyDirection } from "../../shared/music";
-import type { SetDetail, SetSummary, TrackView } from "../../shared/types";
+import type { LookupProgress, SetDetail, SetSummary, TrackView } from "../../shared/types";
 import { isRemove, NEW_SUBLIST, type AddRequest, type ListRequest, type ListSummary } from "../addRequest";
 import { api } from "../api";
 import { PREVIEW_LEAD_MS, usePlayer } from "../player";
@@ -67,6 +67,9 @@ export function SetPanel({
   onSelectionChange,
   onTrackIdsChange,
   onListsChange,
+  beatport,
+  bump,
+  onBeatportLost,
 }: {
   version: number;
   /** All synced tracks: the pool for suggestions. */
@@ -80,6 +83,12 @@ export function SetPanel({
   onTrackIdsChange: (ids: Set<string>) => void;
   /** The set and its sublists with their tracks, for the library's "add to" menu (null: no set yet). */
   onListsChange: (lists: ListSummary[] | null) => void;
+  /** Logged in to Beatport: offer "Look up on Beatport" for the set's tracks. */
+  beatport: boolean;
+  /** Reload data everywhere (after a lookup changed it). */
+  bump: () => void;
+  /** A Beatport lookup found the login no longer works: refresh the status. */
+  onBeatportLost: () => void;
 }) {
   const [sets, setSets] = useState<SetSummary[]>([]);
   const [setId, setSetId] = useState<number | null>(() => Number(localStorage.getItem("currentSet")) || null);
@@ -92,6 +101,8 @@ export function SetPanel({
   const [listMessage, setListMessage] = useState<string | null>(null);
   const [pushing, setPushing] = useState(false);
   const [pushingGroup, setPushingGroup] = useState<string | null>(null);
+  /** Progress of a Beatport lookup started here. */
+  const [beatportProgress, setBeatportProgress] = useState<LookupProgress | null>(null);
   /** While library tracks are dragged over the set: where they'd land. */
   const [libDrop, setLibDrop] = useState<DropTarget | null>(null);
   /** The sublist whose "what about its tracks?" question is open. */
@@ -569,6 +580,30 @@ export function SetPanel({
     };
   };
 
+  /**
+   * Look the set's and its sublists' tracks up on Beatport. The server skips
+   * tracks already looked up (unless retrying misses) and paces the requests;
+   * progress is polled like the library's lookups.
+   */
+  const lookUpBeatport = async (retryMisses: boolean) => {
+    setMessage(null);
+    try {
+      const body = { trackIds: [...usedIds], retryMisses, what: "beatport" };
+      setBeatportProgress(await api<LookupProgress>("/api/lookup", { body }));
+      const timer = setInterval(async () => {
+        const p = await api<LookupProgress>("/api/lookup/status").catch(() => null);
+        if (!p) return;
+        setBeatportProgress(p);
+        if (p.running) return;
+        clearInterval(timer);
+        bump();
+        if (p.error && /log in/i.test(p.error)) onBeatportLost();
+      }, 1000);
+    } catch (e) {
+      setMessage((e as Error).message);
+    }
+  };
+
   const setColumn = (
     <div className="set-col" data-zone="set" data-scroll>
       <div className="panel-head">
@@ -657,6 +692,18 @@ export function SetPanel({
                 Open in Spotify ↗
               </a>
             )}
+            {beatport && (
+              <button
+                onClick={() => void lookUpBeatport(false)}
+                disabled={beatportProgress?.running || usedIds.size === 0}
+                title="Fetch BPM, key and genre from Beatport for the tracks in this set and its sublists (each track once, one every two seconds)"
+              >
+                <span className="src-tag src-beatport" aria-hidden>
+                  B
+                </span>{" "}
+                Look up on Beatport
+              </button>
+            )}
             <button className="danger" onClick={removeSet}>
               Delete set
             </button>
@@ -666,6 +713,7 @@ export function SetPanel({
               {message}
             </div>
           )}
+          {beatportProgress && <BeatportNotice p={beatportProgress} onRetry={() => void lookUpBeatport(true)} />}
 
           <div className="curves">
             <CurveChart title="Energy" values={entries.map((e) => e.track.energy)} labels={labels} domain={[1, 10]} />
@@ -998,5 +1046,36 @@ function SectionBlock({
         )}
       </div>
     </li>
+  );
+}
+
+/** Progress, then the outcome, of a Beatport lookup. */
+function BeatportNotice({ p, onRetry }: { p: LookupProgress; onRetry: () => void }) {
+  if (p.running) {
+    return (
+      <div className="notice" role="status">
+        Beatport: {p.done}/{p.total}, found {p.found}
+        <progress max={p.total || 1} value={p.done} />
+      </div>
+    );
+  }
+  if (p.error) {
+    return (
+      <div className="notice warn" role="status">
+        Beatport lookup stopped: {p.error}
+      </div>
+    );
+  }
+  return (
+    <div className="notice" role="status">
+      {p.total === 0
+        ? "Every track here has been looked up on Beatport already."
+        : `Beatport lookup finished: found ${p.found} of ${p.total} tracks.`}{" "}
+      {p.found < p.total || p.total === 0 ? (
+        <button className="link" onClick={onRetry}>
+          Retry the ones Beatport didn't have
+        </button>
+      ) : null}
+    </div>
   );
 }

@@ -36,7 +36,7 @@ db.exec(`
   -- overwritten: the effective value is picked at read time by priority.
   CREATE TABLE IF NOT EXISTS track_attrs (
     track_id TEXT NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
-    source TEXT NOT NULL,           -- screenshot | manual | reccobeats | getsongbpm
+    source TEXT NOT NULL,           -- screenshot | manual | beatport | reccobeats | getsongbpm
     bpm REAL,
     key TEXT,                       -- Camelot code, e.g. "8A"
     energy REAL,                    -- 1..10
@@ -53,8 +53,8 @@ db.exec(`
     PRIMARY KEY (track_id, source)
   );
 
-  -- Genre/style tags. source is 'manual' (yours) or 'discogs'. Deleting a
-  -- Discogs tag only hides it, so the next lookup doesn't bring it back.
+  -- Genre/style tags. source is 'manual' (yours), 'discogs' or 'beatport'.
+  -- Deleting a looked-up tag only hides it, so the next lookup doesn't bring it back.
   -- Names compare case-insensitively ("deep house" = "Deep House").
   CREATE TABLE IF NOT EXISTS track_tags (
     track_id TEXT NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
@@ -229,37 +229,61 @@ export function setTrackAttrs(trackId: string, source: AttrSource, values: Sourc
 /** Tidy a tag typed by hand: trim and squeeze spaces. Empty means "not a tag". */
 export const cleanTag = (s: string) => s.replace(/\s+/g, " ").trim().slice(0, 40);
 
+/** Tag sources filled by an automatic lookup (as opposed to 'manual', yours). */
+export type ExternalTagSource = "discogs" | "beatport";
+
 /**
- * Store what a Discogs lookup found. Tags from an earlier lookup that the new
- * one doesn't have go away (deleted ones too, so "Restore" never brings back
- * a tag Discogs no longer gives); tags you deleted that it still has stay deleted.
+ * Store what an automatic lookup (Discogs or Beatport) found. Tags from an
+ * earlier lookup by the same source that the new one doesn't have go away
+ * (deleted ones too, so "Restore" never brings back a tag the source no
+ * longer gives); tags you deleted that it still has stay deleted.
  */
-export function setDiscogsTags(trackId: string, tags: string[], match: TagMatch): void {
+export function setExternalTags(trackId: string, source: ExternalTagSource, tags: string[], match: TagMatch): void {
   tx(() => {
     const keep = new Set(tags.map((t) => t.toLowerCase()));
-    const old = db.prepare("SELECT tag FROM track_tags WHERE track_id = ? AND source = 'discogs'").all(trackId) as {
+    const old = db.prepare("SELECT tag FROM track_tags WHERE track_id = ? AND source = ?").all(trackId, source) as {
       tag: string;
     }[];
     for (const { tag } of old) {
       if (!keep.has(tag.toLowerCase())) {
-        db.prepare("DELETE FROM track_tags WHERE track_id = ? AND source = 'discogs' AND tag = ?").run(trackId, tag);
+        db.prepare("DELETE FROM track_tags WHERE track_id = ? AND source = ? AND tag = ?").run(trackId, source, tag);
       }
     }
     for (const tag of tags) {
-      db.prepare("INSERT INTO track_tags (track_id, source, tag) VALUES (?, 'discogs', ?) ON CONFLICT DO NOTHING").run(trackId, tag);
+      db.prepare("INSERT INTO track_tags (track_id, source, tag) VALUES (?, ?, ?) ON CONFLICT DO NOTHING").run(trackId, source, tag);
     }
     db.prepare(
-      `INSERT INTO tag_matches (track_id, source, title, year, url) VALUES (?, 'discogs', ?, ?, ?)
+      `INSERT INTO tag_matches (track_id, source, title, year, url) VALUES (?, ?, ?, ?, ?)
        ON CONFLICT DO UPDATE SET title = excluded.title, year = excluded.year, url = excluded.url, checked_at = datetime('now')`,
-    ).run(trackId, match.title, match.year, match.url);
-    db.prepare("DELETE FROM lookup_misses WHERE track_id = ? AND source = 'discogs'").run(trackId);
+    ).run(trackId, source, match.title, match.year, match.url);
+    db.prepare("DELETE FROM lookup_misses WHERE track_id = ? AND source = ?").run(trackId, source);
   });
 }
 
 /**
+ * Remove everything one source ever stored: its BPM/key values, tags, matches
+ * and remembered misses. Used when you switch Beatport off and want its data gone.
+ */
+export function deleteSourceData(source: "beatport"): void {
+  tx(() => {
+    for (const table of ["track_attrs", "track_tags", "tag_matches", "lookup_misses"]) {
+      db.prepare(`DELETE FROM ${table} WHERE source = ?`).run(source);
+    }
+  });
+}
+
+/** Every track in any set or sublist: the only tracks Beatport is asked about. */
+export function trackIdsInSets(): Set<string> {
+  const rows = db
+    .prepare("SELECT track_id FROM set_tracks UNION SELECT track_id FROM group_tracks")
+    .all() as { track_id: string }[];
+  return new Set(rows.map((r) => r.track_id));
+}
+
+/**
  * Edit a track's tags: `add` your own; `remove` takes a tag off whatever its
- * source (yours are deleted, Discogs ones hidden); `restore` un-hides the
- * Discogs tags you deleted.
+ * source (yours are deleted, Discogs and Beatport ones hidden); `restore`
+ * un-hides the looked-up tags you deleted.
  */
 export function editTags(trackId: string, edit: { add: string[]; remove: string[]; restore: boolean }): void {
   tx(() => {
@@ -283,17 +307,25 @@ interface TagRow {
   hidden: number;
 }
 
-/** Visible tags (Discogs first, then yours, each name once) and the deleted Discogs ones. */
+/**
+ * Visible tags (looked-up ones first, then yours, each name once) and the
+ * deleted looked-up ones. Discogs and Beatport often agree ("Tech House"):
+ * the first one stored keeps the chip.
+ */
 function buildTags(rows: TagRow[]): { tags: TagView[]; hiddenTags: string[] } {
   const manual = rows.filter((r) => r.source === "manual");
   const mine = new Set(manual.map((r) => r.tag.toLowerCase()));
+  const seen = new Set<string>();
+  const once = (name: string) => !seen.has(name.toLowerCase()) && Boolean(seen.add(name.toLowerCase()));
   const external = rows.filter((r) => r.source !== "manual" && !mine.has(r.tag.toLowerCase()));
+  const shown = external.filter((r) => !r.hidden && once(r.tag));
   return {
     tags: [
-      ...external.filter((r) => !r.hidden).map((r) => ({ name: r.tag, source: r.source as TagView["source"] })),
+      ...shown.map((r) => ({ name: r.tag, source: r.source as TagView["source"] })),
       ...manual.map((r) => ({ name: r.tag, source: "manual" as const })),
     ],
-    hiddenTags: external.filter((r) => r.hidden).map((r) => r.tag),
+    // A tag hidden for one source but still shown for the other isn't "deleted".
+    hiddenTags: [...new Set(external.filter((r) => r.hidden && !seen.has(r.tag.toLowerCase())).map((r) => r.tag))],
   };
 }
 
@@ -351,6 +383,7 @@ export function getTrackViews(ids: string[]): TrackView[] {
   const attrs = new Map<string, AttrRow[]>();
   const tagRows = new Map<string, TagRow[]>();
   const matches = new Map<string, TagMatch>();
+  const beatportMatches = new Map<string, TagMatch>();
   for (let i = 0; i < unique.length; i += 500) {
     const chunk = unique.slice(i, i + 500);
     const marks = chunk.map(() => "?").join(",");
@@ -372,9 +405,9 @@ export function getTrackViews(ids: string[]): TrackView[] {
       tagRows.set(t.track_id, list);
     }
     for (const m of db
-      .prepare(`SELECT track_id, title, year, url FROM tag_matches WHERE source = 'discogs' AND track_id IN (${marks})`)
-      .all(...chunk) as unknown as (TagMatch & { track_id: string })[]) {
-      matches.set(m.track_id, { title: m.title, year: m.year, url: m.url });
+      .prepare(`SELECT track_id, source, title, year, url FROM tag_matches WHERE track_id IN (${marks})`)
+      .all(...chunk) as unknown as (TagMatch & { track_id: string; source: string })[]) {
+      (m.source === "beatport" ? beatportMatches : matches).set(m.track_id, { title: m.title, year: m.year, url: m.url });
     }
   }
 
@@ -406,6 +439,7 @@ export function getTrackViews(ids: string[]): TrackView[] {
       conflict: hasConflict(bySource),
       ...buildTags(tagRows.get(id) ?? []),
       tagMatch: matches.get(id) ?? null,
+      beatportMatch: beatportMatches.get(id) ?? null,
     });
   }
   return views;

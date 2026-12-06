@@ -4,8 +4,9 @@ import express, { type NextFunction, type Request, type Response } from "express
 import { z } from "zod";
 import { parseKey } from "../shared/music";
 import type { PlaylistView, StatusView } from "../shared/types";
+import { beatportLogin, beatportLogout, beatportUser } from "./beatport";
 import { config, discogsAuthorization } from "./config";
-import { db, editTags, getTrackViews, libraryTrackIds, playlistTrackIds, setTrackAttrs } from "./db";
+import { db, deleteSourceData, editTags, getTrackViews, libraryTrackIds, playlistTrackIds, setTrackAttrs } from "./db";
 import { lookupProgress, startLookup } from "./lookup";
 import { ollamaStatus } from "./ollama";
 import { extractFromScreenshots } from "./screenshots";
@@ -97,8 +98,29 @@ app.get("/api/status", async (_req, res) => {
     claudeConfigured: config.hasAnthropicKey || fs.existsSync(path.join(process.env.HOME ?? "", ".config/anthropic")),
     ollama: await ollamaStatus(),
     playbackScopes: Boolean(user) && hasPlaybackScopes(),
+    beatport: beatportUser(),
   };
   res.json(status);
+});
+
+// ---------------------------------------------------------------------------
+// Beatport (optional, read-only; see beatport.ts)
+// ---------------------------------------------------------------------------
+
+/**
+ * Log in to Beatport. The password goes to Beatport in this one request and
+ * is never written anywhere: not to the database, not to the log.
+ */
+app.post("/api/beatport/login", async (req, res) => {
+  const body = parse(z.object({ username: z.string().trim().min(1).max(200), password: z.string().min(1).max(200) }), req.body);
+  res.json(await beatportLogin(body.username, body.password));
+});
+
+/** Forget the Beatport tokens; with ?deleteData=1 also everything Beatport supplied (BPM, keys, tags, matches). */
+app.post("/api/beatport/logout", (req, res) => {
+  beatportLogout();
+  if (req.query.deleteData === "1") deleteSourceData("beatport");
+  res.json({ ok: true });
 });
 
 // ---------------------------------------------------------------------------
@@ -189,7 +211,8 @@ app.put("/api/tracks/:id/attrs", (req, res) => {
 
 /**
  * Edit a track's tags: add your own, remove any (yours are deleted, Discogs
- * ones hidden so a new lookup doesn't bring them back), or restore the hidden ones.
+ * and Beatport ones hidden so a new lookup doesn't bring them back), or
+ * restore the hidden ones.
  */
 app.put("/api/tracks/:id/tags", (req, res) => {
   const tag = z.string().trim().min(1).max(40);
@@ -211,7 +234,8 @@ app.put("/api/tracks/:id/tags", (req, res) => {
 });
 
 // ---------------------------------------------------------------------------
-// Lookups: BPM/key (ReccoBeats → GetSongBPM) and tags (Discogs)
+// Lookups: BPM/key (ReccoBeats → GetSongBPM), tags (Discogs), and Beatport
+// (only for tracks in sets and sublists; lookup.ts enforces that)
 // ---------------------------------------------------------------------------
 
 app.post("/api/lookup", (req, res) => {
@@ -220,7 +244,7 @@ app.post("/api/lookup", (req, res) => {
       playlistId: z.string().optional(),
       trackIds: z.array(z.string()).optional(),
       retryMisses: z.boolean().default(false),
-      what: z.enum(["attrs", "tags"]).default("attrs"),
+      what: z.enum(["attrs", "tags", "beatport"]).default("attrs"),
     }),
     req.body,
   );

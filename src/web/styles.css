@@ -107,6 +107,7 @@ button.add { padding: 0 7px; line-height: 20px; font-weight: 700; }
 .src-tag { font-size: 10px; color: var(--text-secondary); border: 1px solid var(--border); border-radius: 3px; padding: 0 3px; margin-left: 2px; }
 .src-screenshot { border-color: #3c6fa8; }
 .src-manual { border-color: #8a7a3c; }
+.src-beatport { border-color: #3f8f6a; color: #a9e3c6; }
 
 /* ---- Set panel ----------------------------------------------------------- */
 .set-name { font-size: 15px; font-weight: 600; flex: 1; min-width: 160px; }
@@ -334,6 +335,7 @@ button.link-plain { background: none; border-color: transparent; color: var(--te
 .tag-chips { display: inline-flex; gap: 4px; max-width: 220px; overflow: hidden; white-space: nowrap; }
 .tag { display: inline-flex; align-items: center; gap: 2px; padding: 0 6px; border-radius: 9px; font-size: 11px; line-height: 17px; white-space: nowrap; }
 .tag-discogs { border: 1px solid #4a5a70; color: #b8c6d8; }
+.tag-beatport { border: 1px dashed #3f8f6a; color: #b4dcc8; }
 .tag-manual { border: 1px solid #2f6f4f; background: #1d3d2c; color: #c4ecd4; }
 .tag-more { font-size: 11px; color: var(--text-secondary); }
 .tags-col { max-width: 200px; }
@@ -368,3 +370,17 @@ button.add.used { color: var(--good); border-color: #1f5c2a; }
 .add-item.new .add-check { color: var(--accent); }
 .add-label { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .add-menu-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px 2px; border-top: 1px solid var(--border); margin-top: 4px; font-size: 12px; }
+
+/* Beatport login (top bar) */
+.beatport-button { display: inline-flex; align-items: center; gap: 6px; }
+.beatport-button .src-tag { margin-left: 0; }
+.beatport-button.on { border-color: #3f8f6a; }
+.beatport-panel { width: 380px; padding: 12px 14px; }
+.beatport-form { display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
+.beatport-form h3 { margin: 0; font-size: 15px; }
+.beatport-form p { margin: 0; }
+.beatport-form label:not(.row) { display: flex; flex-direction: column; align-items: stretch; text-align: left; gap: 3px; }
+.beatport-form label:not(.row) input { width: 100%; box-sizing: border-box; }
+.beatport-explainer ul { margin: 4px 0 6px; padding-left: 18px; display: flex; flex-direction: column; gap: 3px; }
+.beatport-explainer p { margin: 0 0 4px; }
+.beatport-warning { background: var(--surface-2); border-left: 3px solid var(--warning); padding: 6px 8px; border-radius: 4px; }

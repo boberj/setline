@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { camelotToMusical, splitCamelot, type Transition } from "../../shared/music";
-import type { AttrSource, TrackView } from "../../shared/types";
+import { SOURCE_PRIORITY, type AttrSource, type TrackView } from "../../shared/types";
 
 /**
  * Small presentational pieces shared by the library table, the set list and
@@ -28,12 +28,13 @@ export function KeyBadge({ code }: { code: string | null }) {
 const SOURCE_LABEL: Record<AttrSource, string> = {
   screenshot: "Mix-mode screenshot",
   manual: "your manual edit",
+  beatport: "Beatport",
   reccobeats: "ReccoBeats",
   getsongbpm: "GetSongBPM",
 };
-const SOURCE_LETTER: Record<AttrSource, string> = { screenshot: "S", manual: "M", reccobeats: "R", getsongbpm: "G" };
+const SOURCE_LETTER: Record<AttrSource, string> = { screenshot: "S", manual: "M", beatport: "B", reccobeats: "R", getsongbpm: "G" };
 
-/** A one-letter tag telling where a value came from (S/M/R/G), with a tooltip. */
+/** A one-letter tag telling where a value came from (S/M/B/R/G), with a tooltip. */
 export function SourceTag({ source }: { source: AttrSource | null }) {
   if (!source) return null;
   return (
@@ -45,7 +46,7 @@ export function SourceTag({ source }: { source: AttrSource | null }) {
 
 /** Tooltip text listing every source's value for one field, in priority order. */
 export function sourcesTooltip(track: TrackView, field: "bpm" | "key" | "energy"): string {
-  const lines = (["screenshot", "manual", "reccobeats", "getsongbpm"] as const)
+  const lines = SOURCE_PRIORITY
     .filter((s) => track.bySource[s]?.[field] != null)
     .map((s) => `${SOURCE_LABEL[s]}: ${track.bySource[s]![field]}`);
   if (!lines.length) return "No value yet. Click to enter one.";

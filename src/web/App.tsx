@@ -3,6 +3,7 @@ import type { StatusView, TrackView } from "../shared/types";
 import type { ListRequest, ListSummary } from "./addRequest";
 import { api } from "./api";
 import { PlayerProvider } from "./player";
+import { BeatportButton } from "./components/Beatport";
 import { EnergyLegend } from "./components/bits";
 import { Library } from "./components/Library";
 import { PlayerBar } from "./components/PlayerBar";
@@ -38,11 +39,14 @@ export function App() {
       return !h;
     });
 
-  useEffect(() => {
-    api<StatusView>("/api/status")
-      .then(setStatus)
-      .catch(() => setError("Can't reach the local server. Is `npm run dev` running?"));
-  }, []);
+  const loadStatus = useCallback(
+    () =>
+      api<StatusView>("/api/status")
+        .then(setStatus)
+        .catch(() => setError("Can't reach the local server. Is `npm run dev` running?")),
+    [],
+  );
+  useEffect(() => void loadStatus(), [loadStatus]);
 
   useEffect(() => {
     if (status?.loggedIn) api<TrackView[]>("/api/tracks").then(setLibrary).catch(() => undefined);
@@ -85,6 +89,13 @@ export function App() {
             </button>
           )}
           <div className="user">
+            <BeatportButton
+              status={status}
+              onChange={() => {
+                void loadStatus();
+                bump(); // logging out with "delete data" changes what tracks show
+              }}
+            />{" "}
             {status.user?.name}{" "}
             <button
               className="link"
@@ -120,6 +131,9 @@ export function App() {
               onSelectionChange={setSelected}
               onTrackIdsChange={setInSet}
               onListsChange={setLists}
+              beatport={Boolean(status.beatport)}
+              bump={bump}
+              onBeatportLost={() => void loadStatus()}
             />
           </main>
         ) : (
@@ -132,6 +146,14 @@ export function App() {
 
         <footer className="muted">
           BPM/key data: Spotify Mix-mode screenshots (read by Claude or Ollama), your edits,{" "}
+          {status.beatport && (
+            <>
+              <a href="https://www.beatport.com" target="_blank" rel="noreferrer">
+                Beatport
+              </a>
+              ,{" "}
+            </>
+          )}
           <a href="https://reccobeats.com" target="_blank" rel="noreferrer">
             ReccoBeats
           </a>
@@ -144,11 +166,12 @@ export function App() {
               </a>
             </>
           )}
-          . Source tags: S = screenshot, M = manual, R = ReccoBeats, G = GetSongBPM. Genre tags: data provided by{" "}
+          . Source tags: S = screenshot, M = manual, {status.beatport && "B = Beatport, "}R = ReccoBeats, G = GetSongBPM. Genre
+          tags: data provided by{" "}
           <a href="https://www.discogs.com" target="_blank" rel="noreferrer">
             Discogs
-          </a>{" "}
-          (outlined) and you (filled). <EnergyLegend />
+          </a>
+          {status.beatport && " and Beatport"} (outlined) and you (filled). <EnergyLegend />
         </footer>
       </div>
     </PlayerProvider>
