@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { bpmInRange, formatDuration, keyRelation, splitCamelot, type MixAttrs } from "../../shared/music";
 import type { LookupProgress, PlaylistView, StatusView, TrackView } from "../../shared/types";
 import type { ListRequest, ListSummary } from "../addRequest";
@@ -194,6 +194,26 @@ export function Library({
 
   // Multi-selection (click, Shift/Ctrl+click, keyboard): see useListSelection.
   const visibleIds = useMemo(() => visible.map((t) => t.id), [visible]);
+
+  // The artist column may shrink to 2/3 of its natural width (the longest
+  // artist line shown); longer lines then end in "…". Table columns can't be
+  // given such a minimum in CSS directly, so we measure the longest line with
+  // the table's font and hand it to the CSS as --artist-full (see .artist-sizer).
+  const tableRef = useRef<HTMLTableElement>(null);
+  const [tableFont, setTableFont] = useState<string | null>(null);
+  useLayoutEffect(() => {
+    if (!tableRef.current) return;
+    const cs = getComputedStyle(tableRef.current);
+    setTableFont(`${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`);
+  }, []);
+  const artistFull = useMemo(() => {
+    const ctx = tableFont ? document.createElement("canvas").getContext("2d") : null;
+    if (!ctx || !tableFont) return null;
+    ctx.font = tableFont;
+    let widest = 0;
+    for (const t of visible) widest = Math.max(widest, ctx.measureText(artistLine(t)).width);
+    return Math.ceil(widest) + 1;
+  }, [visible, tableFont]);
   const sel = useListSelection(visibleIds, source);
   const playingId = usePlayer().now?.trackId;
   const playTrack = usePlayTrack();
@@ -255,47 +275,49 @@ export function Library({
     <section className="panel library">
       <div className="panel-head">
         <h2>Library</h2>
-        <div className="row gap">
-          <select value={source} onChange={(e) => setSource(e.target.value)} aria-label="Track source">
-            <option value="all">All synced tracks</option>
-            <option value="search">Search Spotify…</option>
-            <optgroup label="Playlists">
-              {playlists.map((p) => (
-                <option key={p.id} value={p.id} disabled={!p.readable}>
-                  {p.name}
-                  {p.syncedCount != null ? ` (${p.analyzedCount}/${p.syncedCount} analysed)` : ` (${p.trackCount}, not synced)`}
-                  {!p.readable ? " – not readable" : ""}
-                </option>
-              ))}
-            </optgroup>
-          </select>
-          <button onClick={refreshPlaylists} disabled={!!busy} title="Re-fetch your playlist list from Spotify">
-            ↻ Playlists
+      </div>
+      {/* Where tracks come from, and fetching. The dropdown takes the room the
+          buttons leave and shrinks with the panel; buttons wrap only when it can't. */}
+      <div className="source-row">
+        <select value={source} onChange={(e) => setSource(e.target.value)} aria-label="Track source">
+          <option value="all">All synced tracks</option>
+          <option value="search">Search Spotify…</option>
+          <optgroup label="Playlists">
+            {playlists.map((p) => (
+              <option key={p.id} value={p.id} disabled={!p.readable}>
+                {p.name}
+                {p.syncedCount != null ? ` (${p.analyzedCount}/${p.syncedCount} analysed)` : ` (${p.trackCount}, not synced)`}
+                {!p.readable ? " – not readable" : ""}
+              </option>
+            ))}
+          </optgroup>
+        </select>
+        <button onClick={refreshPlaylists} disabled={!!busy} title="Re-fetch your playlist list from Spotify">
+          ↻ Playlists
+        </button>
+        {playlist && (
+          <button onClick={() => syncPlaylist(playlist.id)} disabled={!!busy} title="Download this playlist's tracks">
+            ⇣ Sync tracks
           </button>
-          {playlist && (
-            <button onClick={() => syncPlaylist(playlist.id)} disabled={!!busy} title="Download this playlist's tracks">
-              ⇣ Sync tracks
-            </button>
-          )}
-          <button
-            onClick={() => startLookup(false)}
-            disabled={!!busy || lookup?.running || !tracks.length}
-            title={`Fetch BPM/key/energy for tracks shown here from ReccoBeats${status.getSongBpmConfigured ? " then GetSongBPM" : ""}`}
-          >
-            ♫ Find BPM/key
-          </button>
-          <button
-            onClick={() => startLookup(false, "tags")}
-            disabled={!!busy || lookup?.running || !tracks.length || !status.discogsConfigured}
-            title={
-              status.discogsConfigured
-                ? "Fetch genre/style tags for tracks shown here from Discogs (about one track a second)"
-                : "Add Discogs credentials to .env to look up genre/style tags (see the README)"
-            }
-          >
-            🏷 Find tags
-          </button>
-        </div>
+        )}
+        <button
+          onClick={() => startLookup(false)}
+          disabled={!!busy || lookup?.running || !tracks.length}
+          title={`Fetch BPM/key/energy for tracks shown here from ReccoBeats${status.getSongBpmConfigured ? " then GetSongBPM" : ""}`}
+        >
+          ♫ Find BPM/key
+        </button>
+        <button
+          onClick={() => startLookup(false, "tags")}
+          disabled={!!busy || lookup?.running || !tracks.length || !status.discogsConfigured}
+          title={
+            status.discogsConfigured
+              ? "Fetch genre/style tags for tracks shown here from Discogs (about one track a second)"
+              : "Add Discogs credentials to .env to look up genre/style tags (see the README)"
+          }
+        >
+          🏷 Find tags
+        </button>
       </div>
 
       {source === "search" && (
@@ -461,7 +483,12 @@ export function Library({
         onKeyDown={onTableKeyDown}
         aria-label="Tracks. Use the arrow keys to move, Shift or Ctrl to select several, Enter to add to the set."
       >
-        <table className="tracks" aria-multiselectable="true">
+        <table
+          ref={tableRef}
+          className="tracks"
+          aria-multiselectable="true"
+          style={artistFull ? ({ "--artist-full": `${artistFull}px` } as React.CSSProperties) : undefined}
+        >
           <thead>
             <tr>
               <th aria-label="Add or play" />
@@ -506,7 +533,15 @@ export function Library({
                     </span>
                   )}
                 </td>
-                <td className="muted">{artistLine(t)}</td>
+                <td className="muted artist-cell" title={artistLine(t)}>
+                  {/* The sizer sets the column's width range; the text just fills it. */}
+                  <span className="artist-sizer" aria-hidden>
+                    <i />
+                    {"\u200b"}
+                    <i />
+                  </span>
+                  <span className="artist-text">{artistLine(t)}</span>
+                </td>
                 <td className="num-col">
                   <EditableCell
                     display={

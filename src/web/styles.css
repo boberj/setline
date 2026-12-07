@@ -74,6 +74,10 @@ main.builder { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(38
 footer { padding: 6px 16px; border-top: 1px solid var(--border); font-size: 12px; }
 
 .panel { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 12px; display: flex; flex-direction: column; min-height: 0; overflow: auto; }
+/* The library's source dropdown and its buttons. */
+.source-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
+.source-row select { flex: 1 1 0; min-width: 8em; }
+.source-row button { flex: none; }
 .panel-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
 .library { overflow: hidden; }
 .notice { background: var(--surface-2); border-left: 3px solid var(--accent); padding: 6px 10px; margin: 6px 0; border-radius: 4px; }
@@ -90,6 +94,19 @@ table.tracks { width: 100%; border-collapse: collapse; }
 .tracks th { position: sticky; top: 0; background: var(--surface-1); text-align: left; font-weight: 600; color: var(--text-secondary); z-index: 1; }
 .tracks th, .tracks td { padding: 3px 6px; border-bottom: 1px solid #242424; white-space: nowrap; }
 .tracks td.title-cell { white-space: normal; min-width: 160px; }
+/*
+ * Artist column: as wide as the longest artist line when there's room, down
+ * to 2/3 of that when there isn't (longer lines then end in "…").
+ * The text itself contributes no width (contain: inline-size). The invisible
+ * sizer does: two blocks of 2/3 and 1/3 of --artist-full with a line-break
+ * chance between them, so the column's narrowest size is 2/3 and its natural
+ * size the whole.
+ */
+.artist-sizer { display: block; height: 0; overflow: hidden; white-space: normal; }
+.artist-sizer i { display: inline-block; height: 0; }
+.artist-sizer i:first-child { width: calc(var(--artist-full, 0px) * 2 / 3); }
+.artist-sizer i:last-child { width: calc(var(--artist-full, 0px) / 3); }
+.artist-text { display: block; contain: inline-size; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tracks tr:hover td { background: #1f1f1f; }
 .tracks tr.in-set td { opacity: 0.5; }
 .num-col { text-align: right; }
