@@ -74,9 +74,13 @@ sources disagree, for example one says 124 BPM and another says 62 (half-time).
   - **Rough:** the keys clash, or the tempo change is too big.
 
   Energy and BPM curves chart the shape of the set.
-- **Suggest next:** click a track in the set to see library tracks that follow
-  it well. You can steer the ranking with an energy plan: build up, hold
-  steady, or cool down.
+- **Suggest next:** click a track in the set to see tracks that follow it
+  well, from the library (tracks not yet in the set or a sublist) and from
+  the sublists (tracks not in the set, labelled with their list's name). Untick
+  **Library** or **Sublists** to leave one out; the choice is remembered. **+**
+  inserts a suggestion after the selected track; one from a sublist moves out
+  of that list into the set, as dragging it would. You can steer the ranking
+  with an energy plan: build up, hold steady, or cool down.
 - **Harmonic sort:** keeps your opening track and reorders the rest for the
   smoothest flow. It can be undone. It's turned off while the set has sections, because it
   would have to break them up.

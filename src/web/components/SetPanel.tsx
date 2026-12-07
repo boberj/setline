@@ -550,11 +550,55 @@ export function SetPanel({
   };
 
   const player = usePlayer(); // to highlight a suggestion that's playing
-  const suggestions = useMemo(() => {
-    if (!selectedEntry || wide) return [];
-    const pool = library.filter((t) => !usedIds.has(t.id) && (t.bpm != null || t.key != null));
-    return suggestNext(selectedEntry.track, pool, direction, 12);
-  }, [selectedEntry, usedIds, library, direction, wide]);
+  /** Where suggestions come from (ticked in the Suggested box). Remembered. */
+  const [suggestFrom, setSuggestFrom] = useState<SuggestFrom>(loadSuggestFrom);
+  const toggleSuggestFrom = (part: keyof SuggestFrom) =>
+    setSuggestFrom((prev) => {
+      const next = { ...prev, [part]: !prev[part] };
+      localStorage.setItem("suggestFrom", JSON.stringify(next));
+      return next;
+    });
+
+  /**
+   * Tracks that could follow the selected one, best transition first, from:
+   * - the library: tracks not in the set or any sublist;
+   * - the sublists: tracks not (also) in the set. `fromList` says which list
+   *   each came from (the first, if a track is in several).
+   */
+  const { suggestions, fromList } = useMemo(() => {
+    const fromList = new Map<string, string>();
+    if (!selectedEntry || wide) return { suggestions: [], fromList };
+    const inSet = new Set(entries.map((e) => e.track.id));
+    const pool: TrackView[] = [];
+    if (suggestFrom.sublists) {
+      for (const g of lists) {
+        for (const e of g.entries) {
+          if (inSet.has(e.track.id) || fromList.has(e.track.id)) continue;
+          fromList.set(e.track.id, g.id);
+          pool.push(e.track);
+        }
+      }
+    }
+    if (suggestFrom.library) pool.push(...library.filter((t) => !usedIds.has(t.id)));
+    const withData = pool.filter((t) => t.bpm != null || t.key != null);
+    return { suggestions: suggestNext(selectedEntry.track, withData, direction, 12), fromList };
+  }, [selectedEntry, usedIds, library, direction, wide, entries, lists, suggestFrom]);
+
+  /**
+   * "+" on a suggestion: insert it after the selected track. One from a
+   * sublist moves out of that list into the set, as dragging it there would.
+   */
+  const addSuggestion = (track: TrackView) => {
+    const list = fromList.get(track.id);
+    const m = modelRef.current;
+    const e = list ? listEntries(m, list).find((x) => x.track.id === track.id) : undefined;
+    if (!list || !e) return void insert({ tracks: [track], skipExisting: false });
+    const at = selectedEntry ? entries.indexOf(selectedEntry) + 1 : entries.length;
+    save(moveTracks(m, list, [e.uid], SET, at, selectedEntry?.section ?? null));
+    // Select it, so the next suggestions follow on from it (as after any insert).
+    setSel(selectOnly(SET, [e.uid]));
+  };
+  const listName = (id: string) => findGroup(model, id)?.name.trim() || "Untitled list";
 
   const setTrackIds = entries.map((e) => e.track.id);
   const suggestionIds = suggestions.map((x) => x.track.id);
@@ -769,21 +813,51 @@ export function SetPanel({
 
           {!wide && selectedEntry && (
             <div className="suggestions">
-              <h3>
-                Suggested after <em>{selectedEntry.track.name}</em>
-              </h3>
+              <div className="suggestions-head">
+                <h3>
+                  Suggested after <em>{selectedEntry.track.name}</em>
+                </h3>
+                <span className="suggest-from" role="group" aria-label="Suggest tracks from">
+                  from
+                  <label>
+                    <input type="checkbox" checked={suggestFrom.library} onChange={() => toggleSuggestFrom("library")} /> Library
+                  </label>
+                  <label>
+                    <input type="checkbox" checked={suggestFrom.sublists} onChange={() => toggleSuggestFrom("sublists")} /> Sublists
+                  </label>
+                </span>
+              </div>
               {suggestions.length === 0 ? (
-                <div className="muted">Sync playlists and find BPM/key to get suggestions.</div>
+                <div className="muted">
+                  {!suggestFrom.library && !suggestFrom.sublists
+                    ? "Tick Library or Sublists to get suggestions."
+                    : suggestFrom.library
+                      ? "Sync playlists and find BPM/key to get suggestions."
+                      : "No sublist tracks with BPM or key to suggest."}
+                </div>
               ) : (
                 <ul>
                   {suggestions.map(({ track, transition: t }, i) => (
                     <li key={track.id} className={player.now?.trackId === track.id ? "playing" : undefined}>
-                      <button className="add" onClick={() => void insert({ tracks: [track], skipExisting: false })} title="Insert after the selected track">
+                      <button
+                        className="add"
+                        onClick={() => addSuggestion(track)}
+                        title={
+                          fromList.has(track.id)
+                            ? `Move it from “${listName(fromList.get(track.id)!)}” to after the selected track`
+                            : "Insert after the selected track"
+                        }
+                      >
                         +
                       </button>
                       {/* Plays the suggestions from here, so ⏭ moves on to the next one. */}
                       <PlayButton trackIds={suggestionIds} index={i} label={track.name} />
                       <span className="sugg-title">
+                        {fromList.has(track.id) && (
+                          <span className="sugg-from" title={`In the sublist “${listName(fromList.get(track.id)!)}”`}>
+                            {listName(fromList.get(track.id)!)}
+                          </span>
+                        )}
                         {track.name} <span className="muted">– {artistLine(track)}</span>
                       </span>
                       <KeyBadge code={track.key} />
@@ -1103,4 +1177,19 @@ function BeatportNotice({ p, onRetry }: { p: LookupProgress; onRetry: () => void
       ) : null}
     </div>
   );
+}
+
+/** Which pools "Suggested after" draws from. Both by default. */
+interface SuggestFrom {
+  library: boolean;
+  sublists: boolean;
+}
+
+function loadSuggestFrom(): SuggestFrom {
+  try {
+    const v = JSON.parse(localStorage.getItem("suggestFrom") ?? "{}") as Partial<SuggestFrom>;
+    return { library: v.library !== false, sublists: v.sublists !== false };
+  } catch {
+    return { library: true, sublists: true };
+  }
 }
